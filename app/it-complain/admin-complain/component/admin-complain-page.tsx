@@ -1,10 +1,5 @@
 import React from "react";
-import {
-  AdminComplaint,
-  ActionLog,
-  DashboardStats,
-  ComplaintStatus,
-} from "../../types/admin-helpdesk";
+import { ActionLog, AdminComplaint, DashboardStats } from "../type";
 
 // --- A. SUMMARY CARDS ---
 export const DashboardStatsPanel = ({ stats }: { stats: DashboardStats }) => (
@@ -186,7 +181,7 @@ export const HelpdeskLogs = ({
           key={log.id}
           className="flex border-l-4 border-slate-800 bg-white p-4 items-start shadow-sm"
         >
-          <div className="min-w-[120px] text-xs text-slate-500 font-bold border-r-2 border-slate-200 mr-4 pr-4">
+          <div className="min-w-30 text-xs text-slate-500 font-bold border-r-2 border-slate-200 mr-4 pr-4">
             {new Date(log.timestamp).toLocaleString("id-ID", {
               dateStyle: "short",
               timeStyle: "short",
