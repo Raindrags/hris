@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { forwardToFleetBackend } from "@/lib/fleet-proxy";
+import { forwardToFleetBackend } from "@/app/carfleet/lib/fleet-proxy";
 
 type RouteContext = {
   params: Promise<{ path: string[] }>;

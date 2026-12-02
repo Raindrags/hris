@@ -1,20 +1,23 @@
-'use client';
+"use client";
 
-import { AvailabilityCalendar } from '@/app/carfleet/components/fleet/peminjam/availability-calendar';
-import { BookingForm } from '@/app/carfleet/components/fleet/peminjam/booking-form';
-import { VehicleCardGrid } from '@/app/carfleet/components/fleet/peminjam/vehicle-card-grid';
-import { useVehicleAvailability } from '@/app/carfleet/hooks/fleet/use-vehicle-availability';
-import { useVehicles } from '@/app/carfleet/hooks/fleet/use-vehicles';
-import { computeDayAvailability, formatDateKey, formatMonthParam } from '@/app/carfleet/lib/fleet-calendar';
-import { TimeSlot } from '@/app/carfleet/types/fleet';
-import { useEffect, useMemo, useState } from 'react';
-
+import { AvailabilityCalendar } from "@/app/carfleet/components/fleet/peminjam/availability-calendar";
+import { BookingForm } from "@/app/carfleet/components/fleet/peminjam/booking-form";
+import { VehicleCardGrid } from "@/app/carfleet/components/fleet/peminjam/vehicle-card-grid";
+import { useVehicleAvailability } from "@/app/carfleet/hooks/fleet/use-vehicle-availability";
+import { useVehicles } from "@/app/carfleet/hooks/fleet/use-vehicles";
+import {
+  computeDayAvailability,
+  formatDateKey,
+  formatMonthParam,
+} from "@/app/carfleet/lib/fleet-calendar";
+import { TimeSlot } from "@/app/carfleet/types/fleet";
+import { useEffect, useMemo, useState } from "react";
 
 export default function PeminjamBookingPage() {
   const { vehicles, isLoading: isLoadingVehicles } = useVehicles();
 
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(
-    null
+    null,
   );
   const [hasAutoSelected, setHasAutoSelected] = useState(false);
 
@@ -23,15 +26,15 @@ export default function PeminjamBookingPage() {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [selectedDate, setSelectedDate] = useState<string>(() =>
-    formatDateKey(new Date())
+    formatDateKey(new Date()),
   );
-  const [startTime, setStartTime] = useState('08:00');
-  const [endTime, setEndTime] = useState('12:00');
+  const [startTime, setStartTime] = useState("08:00");
+  const [endTime, setEndTime] = useState("12:00");
 
   // Pilih otomatis kendaraan pertama yang aktif agar kalender langsung informatif
   useEffect(() => {
     if (!hasAutoSelected && vehicles.length > 0) {
-      const firstReady = vehicles.find((v) => v.activeStatus === 'ACTIVE');
+      const firstReady = vehicles.find((v) => v.activeStatus === "ACTIVE");
       if (firstReady) {
         setSelectedVehicleId(firstReady.id);
       }
@@ -41,7 +44,7 @@ export default function PeminjamBookingPage() {
 
   const monthParam = useMemo(
     () => formatMonthParam(currentMonth),
-    [currentMonth]
+    [currentMonth],
   );
 
   const {
@@ -52,7 +55,7 @@ export default function PeminjamBookingPage() {
 
   const selectedVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedVehicleId) ?? null,
-    [vehicles, selectedVehicleId]
+    [vehicles, selectedVehicleId],
   );
 
   const selectedDayAvailability = useMemo(() => {
