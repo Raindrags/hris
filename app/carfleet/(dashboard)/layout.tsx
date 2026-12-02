@@ -1,13 +1,13 @@
-'use client';
+"use client";
 
-import { Suspense, useEffect, useState } from 'react';
-import { TooltipProvider } from '@/components/ui/tooltip';
-import { useAuth } from '../hooks/use-auth';
-import { AppSidebar } from '../components/layout/app-sidebar';
-import { TopNavbar } from '../components/layout/top-navbar';
-import { FleetSectionHeader } from '../components/layout/fleet-section-header';
-import { DriverMobileNav } from '../components/layout/driver-mobile-nav';
-import './fleet/fleet-theme.css';
+import { Suspense, useEffect, useState } from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useAuth } from "../hooks/use-auth";
+import { AppSidebar } from "../components/layout/app-sidebar";
+import { TopNavbar } from "../components/layout/top-navbar";
+import { FleetSectionHeader } from "../components/layout/fleet-section-header";
+import { DriverMobileNav } from "../components/layout/driver-mobile-nav";
+import "./fleet/fleet-theme.css";
 
 export default function DashboardLayout({
   children,
@@ -21,21 +21,21 @@ export default function DashboardLayout({
   // lalu kembalikan lagi saat pindah ke halaman HRIS
   useEffect(() => {
     const html = document.documentElement;
-    const hadDark = html.classList.contains('dark');
+    const hadDark = html.classList.contains("dark");
 
-    html.classList.remove('dark');
-    html.classList.add('light', 'fleet-light');
+    html.classList.remove("dark");
+    html.classList.add("light", "fleet-light");
 
     return () => {
-      html.classList.remove('light', 'fleet-light');
+      html.classList.remove("light", "fleet-light");
       if (hadDark) {
-        html.classList.add('dark');
+        html.classList.add("dark");
       }
     };
   }, []);
 
   return (
-    <TooltipProvider delayDuration={150}>
+    <TooltipProvider delay={150}>
       <div className="light fleet-light flex min-h-screen flex-1 bg-slate-50/70 text-slate-900">
         <AppSidebar
           role={user?.role}
@@ -52,7 +52,7 @@ export default function DashboardLayout({
           </main>
         </div>
 
-        {user?.role === 'DRIVER' && (
+        {user?.role === "DRIVER" && (
           <Suspense fallback={null}>
             <DriverMobileNav />
           </Suspense>
