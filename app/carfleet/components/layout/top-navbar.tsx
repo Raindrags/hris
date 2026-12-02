@@ -1,10 +1,10 @@
-'use client';
+"use client";
 
-import { usePathname } from 'next/navigation';
-import { LogOut, ShieldCheck } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { usePathname } from "next/navigation";
+import { LogOut, ShieldCheck } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,11 +12,11 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { AuthUser } from '../../types/fleet';
-import { ROLE_LABELS, ROUTE_TITLES } from '../../config/navigation';
-import { MobileSidebar } from './app-sidebar';
-import { NotificationPopover } from './notification-popover';
+} from "@/components/ui/dropdown-menu";
+import { AuthUser } from "../../types/fleet";
+import { ROLE_LABELS, ROUTE_TITLES } from "../../config/navigation";
+import { MobileSidebar } from "./app-sidebar";
+import { NotificationPopover } from "./notification-popover";
 
 interface TopNavbarProps {
   user: AuthUser | null;
@@ -24,18 +24,18 @@ interface TopNavbarProps {
 }
 
 function getInitials(name?: string) {
-  if (!name) return 'US';
+  if (!name) return "US";
   return name
-    .split(' ')
+    .split(" ")
     .slice(0, 2)
     .map((part) => part[0])
-    .join('')
+    .join("")
     .toUpperCase();
 }
 
 export function TopNavbar({ user, onLogout }: TopNavbarProps) {
   const pathname = usePathname();
-  const pageTitle = ROUTE_TITLES[pathname] ?? 'Manajemen Kendaraan';
+  const pageTitle = ROUTE_TITLES[pathname] ?? "Manajemen Kendaraan";
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-white/95 px-4 backdrop-blur md:px-6 print:hidden">
@@ -65,7 +65,7 @@ export function TopNavbar({ user, onLogout }: TopNavbarProps) {
         <NotificationPopover enabled={Boolean(user)} />
 
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+          <DropdownMenuTrigger>
             <Button
               variant="ghost"
               className="flex h-9 items-center gap-2 rounded-full pl-1 pr-2"
@@ -77,7 +77,7 @@ export function TopNavbar({ user, onLogout }: TopNavbarProps) {
                 </AvatarFallback>
               </Avatar>
               <span className="hidden max-w-32 truncate text-sm font-medium text-slate-700 md:inline">
-                {user?.name ?? 'Memuat...'}
+                {user?.name ?? "Memuat..."}
               </span>
             </Button>
           </DropdownMenuTrigger>
@@ -86,10 +86,10 @@ export function TopNavbar({ user, onLogout }: TopNavbarProps) {
             <DropdownMenuLabel className="font-normal">
               <div className="flex flex-col space-y-1">
                 <p className="text-sm font-semibold leading-none">
-                  {user?.name ?? '-'}
+                  {user?.name ?? "-"}
                 </p>
                 <p className="text-xs leading-none text-muted-foreground">
-                  {user?.email ?? '-'}
+                  {user?.email ?? "-"}
                 </p>
                 {user?.divisi?.name && (
                   <p className="pt-1 text-[11px] text-slate-500">

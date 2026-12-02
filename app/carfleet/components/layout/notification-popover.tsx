@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bell,
@@ -10,35 +10,35 @@ import {
   Clock,
   Info,
   XCircle,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/components/ui/popover';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
-import { cn } from '@/lib/utils';
-import { AppNotification, NotificationType } from '../../types/fleet';
-import { useNotifications } from '../../hooks/use-notifications';
+} from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { AppNotification, NotificationType } from "../../types/fleet";
+import { useNotifications } from "../../hooks/use-notifications";
 
 function getNotificationIcon(type: NotificationType) {
   switch (type) {
-    case 'BOOKING_OVERDUE':
+    case "BOOKING_OVERDUE":
       return <AlertTriangle className="h-4 w-4 text-rose-600" />;
-    case 'BOOKING_RETURN_REMINDER':
-    case 'BOOKING_EXTEND_REQUEST':
+    case "BOOKING_RETURN_REMINDER":
+    case "BOOKING_EXTEND_REQUEST":
       return <Clock className="h-4 w-4 text-amber-600" />;
-    case 'RIDESHARE_CANCELLED':
-    case 'BOOKING_CANCELLED':
-    case 'BOOKING_REJECTED':
-    case 'BOOKING_EXTEND_REJECTED':
+    case "RIDESHARE_CANCELLED":
+    case "BOOKING_CANCELLED":
+    case "BOOKING_REJECTED":
+    case "BOOKING_EXTEND_REJECTED":
       return <XCircle className="h-4 w-4 text-rose-600" />;
-    case 'BOOKING_APPROVED':
-    case 'BOOKING_EXTEND_APPROVED':
-    case 'BOOKING_RETURN_REPORTED':
+    case "BOOKING_APPROVED":
+    case "BOOKING_EXTEND_APPROVED":
+    case "BOOKING_RETURN_REPORTED":
       return <CheckCircle2 className="h-4 w-4 text-emerald-600" />;
     default:
       return <Info className="h-4 w-4 text-blue-600" />;
@@ -63,7 +63,7 @@ export function NotificationPopover({ enabled }: { enabled: boolean }) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+      <PopoverTrigger>
         <Button
           variant="ghost"
           size="icon"
@@ -73,7 +73,7 @@ export function NotificationPopover({ enabled }: { enabled: boolean }) {
           <Bell className="h-5 w-5 text-slate-600" />
           {unreadCount > 0 && (
             <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
-              {unreadCount > 9 ? '9+' : unreadCount}
+              {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
         </Button>
@@ -118,8 +118,8 @@ export function NotificationPopover({ enabled }: { enabled: boolean }) {
                   type="button"
                   onClick={() => handleSelect(item)}
                   className={cn(
-                    'flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50',
-                    !item.isRead && 'bg-blue-50/50'
+                    "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50",
+                    !item.isRead && "bg-blue-50/50",
                   )}
                 >
                   <div className="mt-0.5 shrink-0">
@@ -138,11 +138,11 @@ export function NotificationPopover({ enabled }: { enabled: boolean }) {
                       {item.message}
                     </p>
                     <p className="text-[11px] text-slate-400">
-                      {new Date(item.createdAt).toLocaleString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
+                      {new Date(item.createdAt).toLocaleString("id-ID", {
+                        day: "2-digit",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
                       })}
                     </p>
                   </div>

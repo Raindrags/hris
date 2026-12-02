@@ -1,26 +1,26 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { CarFront, ChevronLeft, ChevronRight, Menu } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { CarFront, ChevronLeft, ChevronRight, Menu } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@/components/ui/sheet';
+} from "@/components/ui/sheet";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { cn } from '@/lib/utils';
-import { useState } from 'react';
-import { Role } from '../../types/fleet';
-import { SIDEBAR_NAV_GROUPS } from '../../config/navigation';
+} from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { useState } from "react";
+import { Role } from "../../types/fleet";
+import { SIDEBAR_NAV_GROUPS } from "../../config/navigation";
 
 interface SidebarNavListProps {
   role?: Role;
@@ -30,13 +30,13 @@ interface SidebarNavListProps {
 
 function SidebarNavList({ role, collapsed, onNavigate }: SidebarNavListProps) {
   const pathname = usePathname();
-  const activeRole: Role = role ?? 'USER';
+  const activeRole: Role = role ?? "USER";
 
   return (
     <nav className="space-y-5 px-3 py-4">
       {SIDEBAR_NAV_GROUPS.map((group) => {
         const visibleItems = group.items.filter((item) =>
-          item.roles.includes(activeRole)
+          item.roles.includes(activeRole),
         );
         if (visibleItems.length === 0) return null;
 
@@ -59,11 +59,11 @@ function SidebarNavList({ role, collapsed, onNavigate }: SidebarNavListProps) {
                   href={item.href}
                   onClick={onNavigate}
                   className={cn(
-                    'flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
-                    collapsed && 'justify-center px-2',
+                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                    collapsed && "justify-center px-2",
                     isActive
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? "bg-blue-600 text-white shadow-xs"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -74,7 +74,7 @@ function SidebarNavList({ role, collapsed, onNavigate }: SidebarNavListProps) {
               if (collapsed) {
                 return (
                   <Tooltip key={item.href}>
-                    <TooltipTrigger asChild>{linkNode}</TooltipTrigger>
+                    <TooltipTrigger>{linkNode}</TooltipTrigger>
                     <TooltipContent side="right">{item.title}</TooltipContent>
                   </Tooltip>
                 );
@@ -99,22 +99,22 @@ export function AppSidebar({ role, collapsed, onToggle }: AppSidebarProps) {
   return (
     <aside
       className={cn(
-        'sticky top-0 hidden h-screen shrink-0 flex-col border-r bg-white transition-all duration-200 md:flex print:hidden',
-        collapsed ? 'w-16' : 'w-64'
+        "sticky top-0 hidden h-screen shrink-0 flex-col border-r bg-white transition-all duration-200 md:flex print:hidden",
+        collapsed ? "w-16" : "w-64",
       )}
     >
       <div className="flex h-16 items-center justify-between border-b px-3">
         <Link
           href={
-            role === 'DRIVER'
-              ? '/fleet/driver'
-              : role === 'ADMIN_GA' || role === 'ADMIN'
-                ? '/fleet/admin-ga'
-                : '/fleet/peminjam'
+            role === "DRIVER"
+              ? "/fleet/driver"
+              : role === "ADMIN_GA" || role === "ADMIN"
+                ? "/fleet/admin-ga"
+                : "/fleet/peminjam"
           }
           className={cn(
-            'flex items-center gap-2.5 overflow-hidden',
-            collapsed && 'justify-center'
+            "flex items-center gap-2.5 overflow-hidden",
+            collapsed && "justify-center",
           )}
         >
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
@@ -171,7 +171,7 @@ export function MobileSidebar({ role }: { role?: Role }) {
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
+      <SheetTrigger>
         <Button
           variant="ghost"
           size="icon"
