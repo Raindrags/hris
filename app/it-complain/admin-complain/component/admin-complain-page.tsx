@@ -1,6 +1,10 @@
 import React from "react";
-import { ActionLog, AdminComplaint, DashboardStats } from "../type";
-
+import {
+  AdminComplaint,
+  ActionLog,
+  DashboardStats,
+  ComplaintStatus,
+} from "../../types/admin-helpdesk";
 
 // --- A. SUMMARY CARDS ---
 export const DashboardStatsPanel = ({ stats }: { stats: DashboardStats }) => (
