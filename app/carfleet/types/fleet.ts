@@ -100,3 +100,75 @@ export interface CreateBookingPayload {
   allowRideShare: boolean;
   notes?: string;
 }
+//-----------------------------------
+//           user Bookings
+//----------------------------------
+export type BookingStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'ONGOING'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'CANCELLED';
+
+export type DriverMode = 'WITH_DRIVER' | 'SELF_DRIVE';
+
+export interface FleetBooking {
+  id: string;
+  bookingCode: string;
+  destination: string;
+  pickupLocation: string;
+  purpose: string;
+  startTime: string;
+  endTime: string;
+  status: BookingStatus;
+  vehicleName?: string | null;
+  plateNumber?: string | null;
+  driverMode: DriverMode;
+  driverName?: string | null;
+  driverPhone?: string | null;
+  passengerCount: number;
+  seatCapacity: number;
+  allowRideshare: boolean;
+  rideshareJoinedCount: number;
+  gaNotes?: string | null;
+}
+
+export interface RidesharePassenger {
+  id: string;
+  name: string;
+  department: string;
+  seats: number;
+  pickupNote?: string | null;
+}
+
+export interface RideshareTrip {
+  id: string;
+  bookingCode: string;
+  hostName: string;
+  hostDepartment: string;
+  origin: string;
+  destination: string;
+  departureTime: string;
+  returnTime: string;
+  vehicleName: string;
+  plateNumber: string;
+  driverName?: string | null;
+  totalSeats: number;
+  hostSeatsUsed: number;
+  passengers: RidesharePassenger[];
+  joinedByMe: boolean;
+  mySeats: number;
+  notes?: string | null;
+}
+
+export interface JoinRidesharePayload {
+  seats: number;
+  pickupNote?: string;
+}
+
+export interface FleetApiResponse<T> {
+  data?: T;
+  message?: string;
+  error?: string;
+}
