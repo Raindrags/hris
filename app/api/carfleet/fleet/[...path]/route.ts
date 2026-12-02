@@ -1,0 +1,31 @@
+import { NextRequest } from "next/server";
+import { forwardToFleetBackend } from "@/lib/fleet-proxy";
+
+type RouteContext = {
+  params: Promise<{ path: string[] }>;
+};
+
+export async function GET(req: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return forwardToFleetBackend(req, path);
+}
+
+export async function POST(req: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return forwardToFleetBackend(req, path);
+}
+
+export async function PUT(req: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return forwardToFleetBackend(req, path);
+}
+
+export async function PATCH(req: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return forwardToFleetBackend(req, path);
+}
+
+export async function DELETE(req: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return forwardToFleetBackend(req, path);
+}
