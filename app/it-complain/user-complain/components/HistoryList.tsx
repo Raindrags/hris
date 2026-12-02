@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { Database, Star, CheckCircle2 } from "lucide-react";
 import { ComplaintSubmission } from "../type";
@@ -12,8 +12,6 @@ interface HistoryListProps {
     rating: number,
     ulasanUser?: string,
   ) => Promise<boolean>;
-  autoOpenTicketId?: string | null;
-  onAutoOpenHandled?: () => void;
 }
 
 const formatTanggalKejadian = (dateStr?: string | null) => {
@@ -32,8 +30,6 @@ const formatTanggalKejadian = (dateStr?: string | null) => {
 export const HistoryList: React.FC<HistoryListProps> = ({
   history,
   onConfirm,
-  autoOpenTicketId,
-  onAutoOpenHandled,
 }) => {
   // Normalisasi agar selalu berbentuk array
   const safeHistory: ComplaintSubmission[] = Array.isArray(history)
@@ -50,8 +46,6 @@ export const HistoryList: React.FC<HistoryListProps> = ({
   const [ulasanUser, setUlasanUser] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const handledAutoOpenRef = useRef<string | null>(null);
-
   const openDetailModal = (item: ComplaintSubmission) => {
     setSelectedItem(item);
     setRating(item.rating || 5);
@@ -59,25 +53,8 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     setUlasanUser(item.ulasanUser || "");
   };
 
-  // Otomatis buka modal detail & konfirmasi saat parameter ?confirm=<ticketId> ditemukan
-  useEffect(() => {
-    if (!autoOpenTicketId || safeHistory.length === 0) return;
-    if (handledAutoOpenRef.current === autoOpenTicketId) return;
-
-    const targetTicket = safeHistory.find(
-      (item) =>
-        item.id === autoOpenTicketId || item.kodeTiket === autoOpenTicketId,
-    );
-
-    if (targetTicket) {
-      handledAutoOpenRef.current = autoOpenTicketId;
-      openDetailModal(targetTicket);
-      onAutoOpenHandled?.();
-    }
-  }, [autoOpenTicketId, safeHistory, onAutoOpenHandled]);
-
   const handleConfirmSubmit = async () => {
-    if (!selectedItem?.id || !onConfirm || isSubmitting) return;
+    if (!selectedItem?.id || !onConfirm) return;
     setIsSubmitting(true);
     const success = await onConfirm(selectedItem.id, rating, ulasanUser);
     setIsSubmitting(false);
@@ -250,9 +227,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                     {selectedItem.type === "CCTV" &&
                       (selectedItem.data as any)?.perkiraanJam && (
                         <div>
-                          <span className="text-slate-500">
-                            Perkiraan Jam:{" "}
-                          </span>
+                          <span className="text-slate-500">Perkiraan Jam: </span>
                           <span className="font-bold text-slate-800">
                             {(selectedItem.data as any).perkiraanJam}
                           </span>
@@ -316,11 +291,10 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                         <button
                           key={star}
                           type="button"
-                          disabled={isSubmitting}
                           onClick={() => setRating(star)}
                           onMouseEnter={() => setHoverRating(star)}
                           onMouseLeave={() => setHoverRating(0)}
-                          className="focus:outline-none transition-transform hover:scale-110 cursor-pointer disabled:opacity-50"
+                          className="focus:outline-none transition-transform hover:scale-110 cursor-pointer"
                         >
                           <Star
                             className={`w-7 h-7 ${
@@ -338,11 +312,10 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                         Ulasan / Masukan (Opsional):
                       </label>
                       <textarea
-                        disabled={isSubmitting}
                         value={ulasanUser}
                         onChange={(e) => setUlasanUser(e.target.value)}
                         placeholder="TULIS ULASAN PELAYANAN IT..."
-                        className="w-full bg-white border-2 border-slate-400 px-3 py-2 text-xs text-slate-800 min-h-[65px] focus:outline-none focus:border-slate-800 disabled:opacity-60"
+                        className="w-full bg-white border-2 border-slate-400 px-3 py-2 text-xs text-slate-800 min-h-[65px] focus:outline-none focus:border-slate-800"
                       />
                     </div>
                   </div>
@@ -381,9 +354,8 @@ export const HistoryList: React.FC<HistoryListProps> = ({
               <div className="px-6 pt-3 pb-6 border-t border-slate-300 flex justify-end space-x-3 shrink-0 bg-[#eef1f5]">
                 <button
                   type="button"
-                  disabled={isSubmitting}
                   onClick={() => setSelectedItem(null)}
-                  className="px-5 py-2 bg-slate-300 text-slate-800 font-mono text-xs font-bold uppercase tracking-widest hover:bg-slate-400 transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-slate-300 text-slate-800 font-mono text-xs font-bold uppercase tracking-widest hover:bg-slate-400 transition-colors cursor-pointer"
                 >
                   TUTUP
                 </button>
@@ -393,7 +365,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                     type="button"
                     disabled={isSubmitting}
                     onClick={handleConfirmSubmit}
-                    className="px-5 py-2 bg-emerald-600 text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-emerald-700 transition-colors flex items-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="px-5 py-2 bg-emerald-600 text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-emerald-700 transition-colors flex items-center cursor-pointer disabled:opacity-50"
                     style={{
                       clipPath:
                         "polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%)",

@@ -31,8 +31,7 @@ export default function AdminHelpdeskPage() {
         <div className="absolute -bottom-[2px] left-8 w-48 h-[2px] bg-emerald-500"></div>
         <div>
           <h1 className="text-4xl font-black text-slate-200 tracking-widest uppercase flex items-center">
-            <span className="text-emerald-500 mr-4">{"//"}</span> SMW IT HELP
-            DESK
+            <span className="text-emerald-500 mr-4">{"//"}</span> OMNI_ADMIN
           </h1>
           <p className="text-slate-500 text-sm font-bold tracking-widest uppercase mt-2">
             Pusat Komando Infrastruktur & IT Helpdesk
@@ -189,8 +188,7 @@ export default function AdminHelpdeskPage() {
                   <div className="flex justify-between text-xs">
                     <span className="text-slate-500">Dikerjakan Oleh:</span>
                     <span className="font-bold text-emerald-700">
-                      {admin.selectedTicket.dikerjakanOleh ||
-                        "Belum ditentukan"}
+                      {admin.selectedTicket.dikerjakanOleh || "Belum ditentukan"}
                     </span>
                   </div>
                 </div>
@@ -347,13 +345,12 @@ export default function AdminHelpdeskPage() {
                 <div className="text-[11px] text-slate-500 text-right">
                   Dilaporkan pada:{" "}
                   {admin.selectedTicket.createdAt
-                    ? new Date(admin.selectedTicket.createdAt).toLocaleString(
-                        "id-ID",
-                        {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        },
-                      )
+                    ? new Date(
+                        admin.selectedTicket.createdAt,
+                      ).toLocaleString("id-ID", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })
                     : "-"}
                 </div>
               </div>

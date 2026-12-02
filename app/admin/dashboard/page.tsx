@@ -1,8 +1,8 @@
-import AdminDashboardView from "@/app/components/dashboard/admin-dashboard-view";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
+import AdminDashboardView from "@/app/components/dashboard/admin-dashboard-view";
 
 // ==========================================
 // 1. KOMPONEN UTAMA (Render Instan)
