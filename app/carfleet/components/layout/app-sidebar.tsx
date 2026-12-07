@@ -107,10 +107,10 @@ export function AppSidebar({ role, collapsed, onToggle }: AppSidebarProps) {
         <Link
           href={
             role === "DRIVER"
-              ? "/fleet/driver"
+              ? "/carfleet/driver"
               : role === "ADMIN_GA" || role === "ADMIN"
-                ? "/fleet/admin-ga"
-                : "/fleet/peminjam"
+                ? "/carfleet/admin"
+                : "/carfleet/peminjam"
           }
           className={cn(
             "flex items-center gap-2.5 overflow-hidden",
