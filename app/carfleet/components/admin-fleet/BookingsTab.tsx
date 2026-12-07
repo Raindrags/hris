@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Booking, BookingStatus, FleetUser, Vehicle } from "@/types/fleet";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -29,6 +29,8 @@ import {
   RejectBookingDialog,
   ReturnVehicleDialog,
 } from "./AdminFleetModals";
+import { Booking, BookingStatus, FleetUser, Vehicle } from "../../types/admin-fleet";
+
 
 const STATUS_FILTERS: Array<{ value: "ALL" | BookingStatus; label: string }> = [
   { value: "ALL", label: "Semua" },
