@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { Vehicle, VehicleType } from '@/app/carfleet/types/fleet';
+import { Vehicle } from '@/app/carfleet/types/fleet';
 
 interface VehicleCardGridProps {
   vehicles: Vehicle[];
@@ -26,18 +26,28 @@ interface VehicleCardGridProps {
   onSelectVehicle: (vehicleId: string | null) => void;
 }
 
-const FILTER_OPTIONS: { label: string; value: 'ALL' | VehicleType }[] = [
+type CategoryFilter = 'ALL' | 'MOBIL' | 'BUS' | 'MOTOR';
+
+const FILTER_OPTIONS: { label: string; value: CategoryFilter }[] = [
   { label: 'Semua Armada', value: 'ALL' },
-  { label: 'Mobil', value: 'CAR' },
+  { label: 'Mobil', value: 'MOBIL' },
   { label: 'Bus / Minibus', value: 'BUS' },
-  { label: 'Motor', value: 'MOTORCYCLE' },
+  { label: 'Motor', value: 'MOTOR' },
 ];
 
-function getVehicleIcon(type: VehicleType) {
-  switch (type) {
+function normalizeVehicleType(type: string): CategoryFilter {
+  const upper = (type || '').toUpperCase();
+  if (upper === 'MOBIL' || upper === 'CAR') return 'MOBIL';
+  if (upper === 'BUS') return 'BUS';
+  if (upper === 'MOTOR' || upper === 'MOTORCYCLE') return 'MOTOR';
+  return 'MOBIL';
+}
+
+function getVehicleIcon(type: string) {
+  switch (normalizeVehicleType(type)) {
     case 'BUS':
       return Bus;
-    case 'MOTORCYCLE':
+    case 'MOTOR':
       return Bike;
     default:
       return Car;
@@ -50,12 +60,14 @@ export function VehicleCardGrid({
   selectedVehicleId,
   onSelectVehicle,
 }: VehicleCardGridProps) {
-  const [typeFilter, setTypeFilter] = useState<'ALL' | VehicleType>('ALL');
+  const [typeFilter, setTypeFilter] = useState<CategoryFilter>('ALL');
 
   const filteredVehicles = useMemo(() => {
-    const activeOnly = vehicles.filter((v) => v.activeStatus !== 'INACTIVE');
+    const activeOnly = vehicles.filter(
+      (v) => v.activeStatus !== 'NON_ACTIVE' && (v.activeStatus as string) !== 'INACTIVE'
+    );
     if (typeFilter === 'ALL') return activeOnly;
-    return activeOnly.filter((v) => v.type === typeFilter);
+    return activeOnly.filter((v) => normalizeVehicleType(v.type) === typeFilter);
   }, [vehicles, typeFilter]);
 
   return (
@@ -194,7 +206,7 @@ export function VehicleCardGrid({
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Gauge className="h-3.5 w-3.5 text-slate-400" />
-                        {vehicle.currentKm.toLocaleString('id-ID')} km
+                        {(vehicle.currentKm ?? 0).toLocaleString('id-ID')} km
                       </span>
                       {typeof vehicle.currentFuelBar === 'number' && (
                         <span className="inline-flex items-center gap-1">
