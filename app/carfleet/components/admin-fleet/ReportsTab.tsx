@@ -35,6 +35,12 @@ interface ReportsTabProps {
   vehicles: Vehicle[];
 }
 
+const TYPE_LABELS: Record<string, string> = {
+  ALL: "Semua (Trip & Servis)",
+  TRIP: "Perjalanan (Trip)",
+  MAINTENANCE: "Maintenance / Servis",
+};
+
 function getCurrentYearMonth() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -48,6 +54,9 @@ export function ReportsTab({ vehicles }: ReportsTabProps) {
 
   const [report, setReport] = useState<MonthlyReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const safeVehicles = Array.isArray(vehicles) ? vehicles : [];
+  const selectedVehicle = safeVehicles.find((v) => v.id === vehicleId);
 
   const loadReport = useCallback(async () => {
     setLoading(true);
@@ -146,13 +155,22 @@ export function ReportsTab({ vehicles }: ReportsTabProps) {
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
               Armada
             </label>
-            <Select value={vehicleId} onValueChange={setVehicleId}>
-              <SelectTrigger className="rounded-xl text-xs">
-                <SelectValue placeholder="Semua Armada" />
+            <Select
+              value={vehicleId}
+              onValueChange={(v) => setVehicleId(v ?? "ALL")}
+            >
+              <SelectTrigger className="w-full rounded-xl text-xs">
+                <SelectValue placeholder="Semua Armada">
+                  {vehicleId === "ALL"
+                    ? "Semua Armada"
+                    : selectedVehicle
+                      ? `${selectedVehicle.name} (${selectedVehicle.plateNumber})`
+                      : "Semua Armada"}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Armada</SelectItem>
-                {vehicles.map((v) => (
+                {safeVehicles.map((v) => (
                   <SelectItem key={v.id} value={v.id}>
                     {v.name} ({v.plateNumber})
                   </SelectItem>
@@ -165,9 +183,11 @@ export function ReportsTab({ vehicles }: ReportsTabProps) {
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
               Jenis Aktivitas
             </label>
-            <Select value={type} onValueChange={setType}>
-              <SelectTrigger className="rounded-xl text-xs">
-                <SelectValue />
+            <Select value={type} onValueChange={(v) => setType(v ?? "ALL")}>
+              <SelectTrigger className="w-full rounded-xl text-xs">
+                <SelectValue>
+                  {TYPE_LABELS[type] ?? "Semua (Trip & Servis)"}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua (Trip &amp; Servis)</SelectItem>
@@ -313,7 +333,9 @@ export function ReportsTab({ vehicles }: ReportsTabProps) {
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                     <XAxis dataKey="plateNumber" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(v: number) => formatRupiah(v)} />
+                    <Tooltip
+                      formatter={(v) => formatRupiah(Number(v ?? 0))}
+                    />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Bar
                       dataKey="fuelCost"
