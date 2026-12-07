@@ -18,8 +18,25 @@ export class FleetApiError extends Error {
   }
 }
 
+function extractArray<T>(raw: unknown): T[] {
+  if (Array.isArray(raw)) return raw as T[];
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    for (const key of ["data", "items", "users", "results", "records"]) {
+      if (Array.isArray(obj[key])) return obj[key] as T[];
+    }
+    if (obj.data && typeof obj.data === "object") {
+      const nested = obj.data as Record<string, unknown>;
+      for (const key of ["data", "items", "users", "results", "records"]) {
+        if (Array.isArray(nested[key])) return nested[key] as T[];
+      }
+    }
+  }
+  return [];
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/fleet${path}`, {
+  const res = await fetch(`/api/carfleet/fleet${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -42,7 +59,6 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return undefined as T;
 
   const json = await res.json();
-  // Mendukung response backend baik langsung array/object maupun dibungkus { data: ... }
   return (
     json && typeof json === "object" && "data" in json ? json.data : json
   ) as T;
@@ -50,15 +66,29 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const fleetApi = {
   // Referensi & Notifikasi
-  getDrivers: () => apiFetch<FleetUser[]>("/users?role=DRIVER"),
-  getNotifications: () => apiFetch<NotificationItem[]>("/notifications"),
+  getDrivers: async (): Promise<FleetUser[]> => {
+    const raw = await apiFetch<unknown>("/users?role=DRIVER");
+    return extractArray<any>(raw).map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      phone: u.phone ?? null,
+      divisi:
+        typeof u.divisi === "object" && u.divisi !== null
+          ? (u.divisi.name ?? null)
+          : (u.divisi ?? null),
+    }));
+  },
+  getNotifications: async () =>
+    extractArray<NotificationItem>(await apiFetch<unknown>("/notifications")),
   markNotificationRead: (id: string) =>
     apiFetch<void>(`/notifications/${id}/read`, { method: "PATCH" }),
   markAllNotificationsRead: () =>
     apiFetch<void>("/notifications/read-all", { method: "PATCH" }),
 
   // Armada
-  getVehicles: () => apiFetch<Vehicle[]>("/vehicles"),
+  getVehicles: async () =>
+    extractArray<Vehicle>(await apiFetch<unknown>("/vehicles")),
   createVehicle: (payload: Omit<Vehicle, "id">) =>
     apiFetch<Vehicle>("/vehicles", {
       method: "POST",
@@ -73,10 +103,10 @@ export const fleetApi = {
     apiFetch<void>(`/vehicles/${id}`, { method: "DELETE" }),
 
   // Bookings
-  getBookings: (status?: string) => {
+  getBookings: async (status?: string) => {
     const q =
       status && status !== "ALL" ? `?status=${encodeURIComponent(status)}` : "";
-    return apiFetch<Booking[]>(`/bookings${q}`);
+    return extractArray<Booking>(await apiFetch<unknown>(`/bookings${q}`));
   },
   getBookingTimeline: (id: string) =>
     apiFetch<BookingTimelineResponse>(`/bookings/${id}/timeline`),
@@ -134,7 +164,8 @@ export const fleetApi = {
     }),
 
   // Key Handover Logs
-  getKeyLogs: () => apiFetch<KeyHandoverLog[]>("/key-logs"),
+  getKeyLogs: async () =>
+    extractArray<KeyHandoverLog>(await apiFetch<unknown>("/key-logs")),
   createKeyLog: (payload: {
     vehicleId: string;
     referenceType: "BOOKING" | "MAINTENANCE";
@@ -156,7 +187,8 @@ export const fleetApi = {
     }),
 
   // Maintenance Logs
-  getMaintenances: () => apiFetch<MaintenanceLog[]>("/maintenances"),
+  getMaintenances: async () =>
+    extractArray<MaintenanceLog>(await apiFetch<unknown>("/maintenances")),
   createMaintenance: (payload: Omit<MaintenanceLog, "id" | "vehicle">) =>
     apiFetch<MaintenanceLog>("/maintenances", {
       method: "POST",
@@ -172,7 +204,8 @@ export const fleetApi = {
     }),
 
   // Routine Schedules
-  getRoutines: () => apiFetch<RoutineSchedule[]>("/routines"),
+  getRoutines: async () =>
+    extractArray<RoutineSchedule>(await apiFetch<unknown>("/routines")),
   createRoutine: (
     payload: Omit<RoutineSchedule, "id" | "vehicle" | "driver">,
   ) =>

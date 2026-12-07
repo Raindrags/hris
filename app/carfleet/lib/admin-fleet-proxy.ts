@@ -1,17 +1,18 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
-const BACKEND_BASE_URL = process.env.FLEET_BACKEND_URL;
+const BACKEND_BASE_URL = process.env.BACKEND_API_URL;
 
 export async function forwardToFleetBackend(
   req: NextRequest,
   pathSegments: string[],
 ): Promise<NextResponse> {
   if (!BACKEND_BASE_URL) {
+    console.error("[Fleet Proxy] BACKEND_API_URL tidak terbaca di env server.");
     return NextResponse.json(
       {
         message:
-          "FLEET_BACKEND_URL belum dikonfigurasi pada environment server.",
+          "BACKEND_API_URL belum dikonfigurasi pada environment server.",
       },
       { status: 500 },
     );
@@ -23,6 +24,14 @@ export async function forwardToFleetBackend(
 
   const search = req.nextUrl.search; // termasuk '?...'
   const targetUrl = `${BACKEND_BASE_URL.replace(/\/+$/, "")}/${sanitizedPath}${search}`;
+
+  // Log detail URL sebelum request dikirim ke backend NestJS
+  console.log("[Fleet Proxy Request]", {
+    method: req.method,
+    backendBaseUrl: BACKEND_BASE_URL,
+    pathSegments,
+    targetUrl,
+  });
 
   const cookieStore = await cookies();
   const tokenFromCookie =
@@ -68,6 +77,12 @@ export async function forwardToFleetBackend(
       cache: "no-store",
     });
 
+    console.log("[Fleet Proxy Response]", {
+      method: req.method,
+      targetUrl,
+      status: upstreamRes.status,
+    });
+
     const upstreamContentType = upstreamRes.headers.get("content-type") || "";
     const responseHeaders = new Headers();
 
@@ -90,7 +105,12 @@ export async function forwardToFleetBackend(
       headers: responseHeaders,
     });
   } catch (error) {
-    console.error("[Fleet Proxy Error]", { targetUrl, error });
+    console.error("[Fleet Proxy Error]", {
+      method: req.method,
+      backendBaseUrl: BACKEND_BASE_URL,
+      targetUrl,
+      error,
+    });
     return NextResponse.json(
       {
         message: "Gagal menghubungi server backend Fleet Management.",

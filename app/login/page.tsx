@@ -54,7 +54,7 @@ export default function LoginPage() {
       if (userRole === "ADMIN_IT") {
         router.push("/it-complain/admin-complain"); // Arahkan Admin IT ke Dashboard Helpdesk
       } else if (userRole === "ADMIN_GA") {
-        router.push("/carfleet/admin/dashboard"); // Arahkan ke Dashboard GA (Carfleet)
+        router.push("/carfleet/admin"); // Arahkan ke Dashboard GA (Carfleet)
       } else if (userRole === "ADMIN_HRIS") {
         router.push("/admin/dashboard"); // Arahkan ke Dashboard HRIS Utama
       } else {

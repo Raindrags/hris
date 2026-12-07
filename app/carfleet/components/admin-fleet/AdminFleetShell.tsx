@@ -24,7 +24,7 @@ import type {
   RoutineSchedule,
   Vehicle,
 } from "@/app/carfleet/types/admin-fleet";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   Popover,
@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/popover";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { DashboardTab } from "./DashboardTab";
 import { BookingsTab } from "./BookingsTab";
 import { FleetMaintenanceTab } from "./FleetMaintenanceTab";
@@ -80,28 +81,53 @@ export function AdminFleetShell() {
         maintenancesRes,
         routinesRes,
         notificationsRes,
-      ] = await Promise.all([
+      ] = await Promise.allSettled([
         fleetApi.getVehicles(),
         fleetApi.getBookings(),
         fleetApi.getDrivers(),
         fleetApi.getKeyLogs(),
         fleetApi.getMaintenances(),
         fleetApi.getRoutines(),
-        fleetApi.getNotifications().catch(() => [] as NotificationItem[]),
+        fleetApi.getNotifications(),
       ]);
 
-      setVehicles(vehiclesRes);
-      setBookings(bookingsRes);
-      setDrivers(driversRes);
-      setKeyLogs(keyLogsRes);
-      setMaintenances(maintenancesRes);
-      setRoutines(routinesRes);
-      setNotifications(notificationsRes);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Gagal memuat data armada.";
-      setError(msg);
-      toast.error(msg);
+if (vehiclesRes.status === "fulfilled" && Array.isArray(vehiclesRes.value)) {
+  setVehicles(vehiclesRes.value);
+}
+if (bookingsRes.status === "fulfilled" && Array.isArray(bookingsRes.value)) {
+  setBookings(bookingsRes.value);
+}
+if (driversRes.status === "fulfilled" && Array.isArray(driversRes.value)) {
+  setDrivers(driversRes.value);
+}
+if (keyLogsRes.status === "fulfilled" && Array.isArray(keyLogsRes.value)) {
+  setKeyLogs(keyLogsRes.value);
+}
+if (maintenancesRes.status === "fulfilled" && Array.isArray(maintenancesRes.value)) {
+  setMaintenances(maintenancesRes.value);
+}
+if (routinesRes.status === "fulfilled" && Array.isArray(routinesRes.value)) {
+  setRoutines(routinesRes.value);
+}
+if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.value)) {
+  setNotifications(notificationsRes.value);
+}
+
+      // Tampilkan banner error hanya jika endpoint utama yang sudah aktif gagal dimuat
+      const criticalFailure = [
+        vehiclesRes,
+        maintenancesRes,
+        routinesRes,
+      ].find((res) => res.status === "rejected");
+
+      if (criticalFailure && criticalFailure.status === "rejected") {
+        const msg =
+          criticalFailure.reason instanceof Error
+            ? criticalFailure.reason.message
+            : "Gagal memuat data armada.";
+        setError(msg);
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -233,21 +259,20 @@ export function AdminFleetShell() {
               Muat Ulang
             </Button>
 
-            {/* Popover Notifikasi */}
+            {/* Popover Notifikasi (Tanpa nested <Button> agar valid HTML) */}
             <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="relative rounded-xl"
-                >
-                  <Bell className="h-4 w-4" />
-                  {unreadNotifs > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
-                      {unreadNotifs}
-                    </span>
-                  )}
-                </Button>
+              <PopoverTrigger
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "icon" }),
+                  "relative rounded-xl",
+                )}
+              >
+                <Bell className="h-4 w-4" />
+                {unreadNotifs > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                    {unreadNotifs}
+                  </span>
+                )}
               </PopoverTrigger>
               <PopoverContent
                 align="end"
@@ -259,6 +284,7 @@ export function AdminFleetShell() {
                   </span>
                   {unreadNotifs > 0 && (
                     <button
+                      type="button"
                       onClick={handleMarkAllRead}
                       className="text-[11px] font-semibold text-indigo-600 hover:underline"
                     >
@@ -274,6 +300,7 @@ export function AdminFleetShell() {
                   ) : (
                     notifications.map((n) => (
                       <button
+                        type="button"
                         key={n.id}
                         onClick={() => handleMarkRead(n)}
                         className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-slate-50 ${
@@ -311,6 +338,7 @@ export function AdminFleetShell() {
               const isActive = activeTab === item.key;
               return (
                 <button
+                  type="button"
                   key={item.key}
                   onClick={() => setActiveTab(item.key)}
                   className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition ${

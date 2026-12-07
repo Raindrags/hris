@@ -7,11 +7,13 @@ type RouteContext = {
 
 export async function GET(req: NextRequest, context: RouteContext) {
   const { path } = await context.params;
+   console.log(">>> [ROUTE.TS HIT - GET]", path);
   return forwardToFleetBackend(req, path);
 }
 
 export async function POST(req: NextRequest, context: RouteContext) {
   const { path } = await context.params;
+   console.log(">>> [ROUTE.TS HIT - POST]", path);
   return forwardToFleetBackend(req, path);
 }
 
