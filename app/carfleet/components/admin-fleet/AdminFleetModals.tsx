@@ -104,7 +104,9 @@ function DriverCombobox({
 
   const getInitials = (name: string) =>
     name
-      .split(" ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
       .slice(0, 2)
       .map((part) => part[0])
       .join("")
@@ -354,7 +356,10 @@ export function ApproveBookingDialog({
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="space-y-1.5">
             <Label>Pilih Armada</Label>
-            <Select value={vehicleId} onValueChange={setVehicleId}>
+            <Select
+              value={vehicleId || null}
+              onValueChange={(v) => setVehicleId(v ?? "")}
+            >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue placeholder="Pilih unit kendaraan">
                   {selectedVehicle
@@ -972,7 +977,9 @@ export function VehicleFormDialog({
             <Label>Tipe</Label>
             <Select
               value={type}
-              onValueChange={(v) => setType(v as VehicleType)}
+              onValueChange={(v) => {
+                if (v) setType(v as VehicleType);
+              }}
             >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue>{type}</SelectValue>
@@ -1034,7 +1041,9 @@ export function VehicleFormDialog({
             <Label>Status Aktif</Label>
             <Select
               value={activeStatus}
-              onValueChange={(v) => setActiveStatus(v as VehicleActiveStatus)}
+              onValueChange={(v) => {
+                if (v) setActiveStatus(v as VehicleActiveStatus);
+              }}
             >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue>{activeStatus}</SelectValue>
@@ -1050,9 +1059,9 @@ export function VehicleFormDialog({
             <Label>Status Aktivitas</Label>
             <Select
               value={activityStatus}
-              onValueChange={(v) =>
-                setActivityStatus(v as VehicleActivityStatus)
-              }
+              onValueChange={(v) => {
+                if (v) setActivityStatus(v as VehicleActivityStatus);
+              }}
             >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue>{activityStatus}</SelectValue>
@@ -1169,10 +1178,11 @@ export function MaintenanceFormDialog({
           <div className="space-y-1">
             <Label>Armada *</Label>
             <Select
-              value={vehicleId}
+              value={vehicleId || null}
               onValueChange={(val) => {
-                setVehicleId(val);
-                const v = vehicles.find((x) => x.id === val);
+                const nextId = val ?? "";
+                setVehicleId(nextId);
+                const v = vehicles.find((x) => x.id === nextId);
                 if (v) setKilometer(v.currentKm);
               }}
             >
@@ -1196,7 +1206,9 @@ export function MaintenanceFormDialog({
             <Label>Kategori *</Label>
             <Select
               value={type}
-              onValueChange={(v) => setType(v as MaintenanceType)}
+              onValueChange={(v) => {
+                if (v) setType(v as MaintenanceType);
+              }}
             >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue>{type}</SelectValue>
@@ -1349,7 +1361,10 @@ export function CreateKeyLogDialog({
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-1">
             <Label>Armada *</Label>
-            <Select value={vehicleId} onValueChange={setVehicleId}>
+            <Select
+              value={vehicleId || null}
+              onValueChange={(v) => setVehicleId(v ?? "")}
+            >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue placeholder="Pilih armada">
                   {selectedVehicle
@@ -1370,9 +1385,9 @@ export function CreateKeyLogDialog({
             <Label>Jenis Referensi *</Label>
             <Select
               value={referenceType}
-              onValueChange={(v) =>
-                setReferenceType(v as "BOOKING" | "MAINTENANCE")
-              }
+              onValueChange={(v) => {
+                if (v) setReferenceType(v as "BOOKING" | "MAINTENANCE");
+              }}
             >
               <SelectTrigger className="w-full rounded-xl">
                 <SelectValue>{referenceType}</SelectValue>
@@ -1636,7 +1651,10 @@ export function RoutineFormDialog({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label>Armada *</Label>
-              <Select value={vehicleId} onValueChange={setVehicleId}>
+              <Select
+                value={vehicleId || null}
+                onValueChange={(v) => setVehicleId(v ?? "")}
+              >
                 <SelectTrigger className="w-full rounded-xl">
                   <SelectValue placeholder="Pilih armada">
                     {selectedVehicle
