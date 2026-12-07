@@ -1,12 +1,8 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import type {
-  Booking,
-  BookingStatus,
-  MaintenanceStatus,
-  Vehicle,
-} from "@/types/fleet";
+import { Booking, BookingStatus, MaintenanceStatus, Vehicle } from "../../types/admin-fleet";
+
 
 export function formatRupiah(value: number | null | undefined) {
   return `Rp ${(Number(value) || 0).toLocaleString("id-ID")}`;
