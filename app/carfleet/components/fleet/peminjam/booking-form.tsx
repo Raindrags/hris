@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CalendarClock,
@@ -19,7 +19,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { DayAvailability, Vehicle } from '@/app/carfleet/types/fleet';
 import { useCreateBooking } from '@/app/carfleet/hooks/fleet/fleet/use-booking-mutations';
-import { hasTimeConflict, timeToMinutes } from '@/app/carfleet/lib/fleet-calendar';
+import { hasTimeConflict } from '@/app/carfleet/lib/fleet-calendar';
 
 interface BookingFormProps {
   selectedVehicle: Vehicle | null;
@@ -44,6 +44,7 @@ export function BookingForm({
 }: BookingFormProps) {
   const { createBooking, isSubmitting } = useCreateBooking();
 
+  const [returnDate, setReturnDate] = useState(selectedDate);
   const [destination, setDestination] = useState('');
   const [purpose, setPurpose] = useState('');
   const [passengerCount, setPassengerCount] = useState(2);
@@ -51,15 +52,35 @@ export function BookingForm({
   const [allowRideShare, setAllowRideShare] = useState(true);
   const [notes, setNotes] = useState('');
 
-  const isInvalidTimeRange = useMemo(
-    () => timeToMinutes(endTime) <= timeToMinutes(startTime),
-    [startTime, endTime]
-  );
+  // Sinkronkan estimasi tanggal kembali saat tanggal peminjaman di kalender berubah
+  useEffect(() => {
+    setReturnDate(selectedDate);
+  }, [selectedDate]);
+
+  const effectiveReturnDate = returnDate || selectedDate;
+
+  const isInvalidTimeRange = useMemo(() => {
+    if (!selectedDate || !effectiveReturnDate || !startTime || !endTime) {
+      return false;
+    }
+    const startMs = new Date(`${selectedDate}T${startTime}:00`).getTime();
+    const endMs = new Date(`${effectiveReturnDate}T${endTime}:00`).getTime();
+    return endMs <= startMs;
+  }, [selectedDate, effectiveReturnDate, startTime, endTime]);
 
   const conflict = useMemo(() => {
     if (!selectedVehicle || !dayAvailability) return null;
-    return hasTimeConflict(dayAvailability.busySlots, startTime, endTime);
-  }, [selectedVehicle, dayAvailability, startTime, endTime]);
+    const checkEndTime =
+      effectiveReturnDate > selectedDate ? '23:59' : endTime;
+    return hasTimeConflict(dayAvailability.busySlots, startTime, checkEndTime);
+  }, [
+    selectedVehicle,
+    dayAvailability,
+    selectedDate,
+    effectiveReturnDate,
+    startTime,
+    endTime,
+  ]);
 
   const isOverCapacity =
     selectedVehicle !== null && passengerCount > selectedVehicle.capacity;
@@ -83,7 +104,7 @@ export function BookingForm({
       await createBooking({
         vehicleId: selectedVehicle?.id ?? null,
         startAt: new Date(`${selectedDate}T${startTime}:00`).toISOString(),
-        endAt: new Date(`${selectedDate}T${endTime}:00`).toISOString(),
+        endAt: new Date(`${effectiveReturnDate}T${endTime}:00`).toISOString(),
         destination: destination.trim(),
         purpose: purpose.trim(),
         passengerCount,
@@ -97,6 +118,7 @@ export function BookingForm({
           'Notifikasi & Magic Link persetujuan telah diteruskan ke Admin GA.',
       });
 
+      setReturnDate(selectedDate);
       setDestination('');
       setPurpose('');
       setNotes('');
@@ -147,7 +169,8 @@ export function BookingForm({
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                Jam kembali harus lebih akhir daripada jam berangkat.
+                Waktu kembali (tanggal &amp; jam) harus lebih akhir daripada
+                waktu berangkat.
               </AlertDescription>
             </Alert>
           )}
@@ -162,8 +185,8 @@ export function BookingForm({
             </Alert>
           )}
 
-          {/* Baris 1: Tanggal & Jam */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {/* Baris 1: Tanggal & Jam Berangkat / Kembali */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label>Tanggal Peminjaman</Label>
               <Input value={selectedDate} readOnly className="bg-slate-50" />
@@ -176,6 +199,18 @@ export function BookingForm({
                 type="time"
                 value={startTime}
                 onChange={(e) => onChangeStartTime(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="returnDate">Estimasi Tanggal Kembali</Label>
+              <Input
+                id="returnDate"
+                type="date"
+                min={selectedDate}
+                value={effectiveReturnDate}
+                onChange={(e) => setReturnDate(e.target.value)}
                 required
               />
             </div>
@@ -233,10 +268,10 @@ export function BookingForm({
           {/* Baris 3: Keperluan & Catatan */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="purpose">Keperluan Dinas</Label>
+              <Label htmlFor="purpose">Keperluan</Label>
               <Input
                 id="purpose"
-                placeholder="Contoh: Rapat koordinasi akreditasi sekolah"
+                placeholder="Contoh: Field Trip Sekolah"
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 required
@@ -248,7 +283,7 @@ export function BookingForm({
               <Textarea
                 id="notes"
                 rows={1}
-                placeholder="Contoh: Membawa berkas & proyektor"
+                placeholder="Contoh: Perlu membawa konsumsi untuk makan di bus"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
