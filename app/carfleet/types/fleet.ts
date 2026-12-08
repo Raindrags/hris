@@ -43,6 +43,7 @@ export interface AppNotification {
   bookingId?: string | null;
   sender?: { id: string; name: string } | null;
 }
+
 export type VehicleType = 'CAR' | 'BUS' | 'MOTORCYCLE';
 export type VehicleActiveStatus = 'ACTIVE' | 'MAINTENANCE' | 'INACTIVE';
 export type VehicleActivityStatus = 'AVAILABLE' | 'IN_USE' | 'BOOKED';
@@ -90,6 +91,9 @@ export interface DayAvailability {
 }
 
 export interface CreateBookingPayload {
+  userId?: string;
+  picName?: string;
+  picPhone?: string;
   vehicleId: string | null; // null = Serahkan ke Admin GA
   startAt: string;          // ISO string
   endAt: string;            // ISO string
@@ -97,9 +101,12 @@ export interface CreateBookingPayload {
   purpose: string;
   passengerCount: number;
   needDriver: boolean;
+  driverId?: string;
+  driverName?: string;
   allowRideShare: boolean;
   notes?: string;
 }
+
 //-----------------------------------
 //           user Bookings
 //----------------------------------

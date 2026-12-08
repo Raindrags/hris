@@ -233,12 +233,12 @@ function readExplicitStorageUser(
 
 function getDivisiLabel(user: FleetUser): string | null {
   const rawDivisi = (
-    user as FleetUser & { divisi?: { name?: string } | string | null }
+    user as unknown as { divisi?: { name?: string } | string | null }
   ).divisi;
 
   if (!rawDivisi) return null;
   if (typeof rawDivisi === "string") return rawDivisi;
-  return rawDivisi.name ?? null;
+  return typeof rawDivisi === "object" ? (rawDivisi.name ?? null) : null;
 }
 
 export function BookingForm({
@@ -377,7 +377,7 @@ export function BookingForm({
       if (api.getDrivers) {
         const fallbackDrivers = await api.getDrivers();
         if (Array.isArray(fallbackDrivers)) {
-          setFetchedEmployees(fallbackDrivers);
+          setFetchedEmployees(fallbackDrivers as FleetUser[]);
         }
       }
     } catch {
@@ -435,7 +435,7 @@ export function BookingForm({
     return (
       employeeList.find((emp) => {
         const empEmail = (
-          emp as FleetUser & { email?: string | null }
+          emp as unknown as { email?: string | null }
         ).email?.toLowerCase();
 
         if (targetId && emp.id === targetId) return true;
