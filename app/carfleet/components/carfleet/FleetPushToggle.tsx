@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BellOff, BellRing, Loader2, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+function urlBase64ToUint8Array(base64String: string): BufferSource {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
@@ -93,7 +93,8 @@ export function FleetPushToggle({ userId: propUserId }: FleetPushToggleProps) {
         return;
       }
 
-      let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      let publicKey: string | undefined =
+        process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
       if (!publicKey) {
         const keyRes = await fetch('/api/carfleet/fleet/push/vapid-public-key');
         const keyJson = await keyRes.json();
