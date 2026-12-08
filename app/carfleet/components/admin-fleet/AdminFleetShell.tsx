@@ -47,6 +47,7 @@ import {
   useFleetRealtime,
   type FleetNotificationItem,
 } from "../carfleet/FleetRealtimeProvider";
+import { FleetPushToggle } from "../carfleet/FleetPushToggle";
 
 export type AdminTabKey =
   | "dashboard"
@@ -308,7 +309,7 @@ export function AdminFleetShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -321,6 +322,8 @@ export function AdminFleetShell() {
               />
               Muat Ulang
             </Button>
+
+            <FleetPushToggle />
 
             {/* Popover Notifikasi Real-time */}
             <Popover>

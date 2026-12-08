@@ -169,7 +169,7 @@ export function FleetRealtimeProvider({
 
     setIsLoadingNotifications(true);
     try {
-      const res = await fetch(`/api/fleet/notifications${query}`, {
+      const res = await fetch(`/api/carfleet/fleet/notifications${query}`, {
         headers: resolvedAuth.userId
           ? { 'x-user-id': resolvedAuth.userId }
           : undefined,
@@ -302,7 +302,7 @@ export function FleetRealtimeProvider({
       }
 
       try {
-        await fetch(`/api/fleet/notifications/${notificationId}/read`, {
+        await fetch(`/api/carfleet/fleet/notifications/${notificationId}/read`, {
           method: 'PATCH',
         });
       } catch (err) {
@@ -320,7 +320,7 @@ export function FleetRealtimeProvider({
       : '';
 
     try {
-      await fetch(`/api/fleet/notifications/read-all${query}`, {
+      await fetch(`/api/carfleet/fleet/notifications/read-all${query}`, {
         method: 'PATCH',
         headers: resolvedAuth.userId
           ? { 'x-user-id': resolvedAuth.userId }
