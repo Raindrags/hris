@@ -63,20 +63,22 @@ export function NotificationPopover({ enabled }: { enabled: boolean }) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          aria-label="Notifikasi"
-        >
-          <Bell className="h-5 w-5 text-slate-600" />
-          {unreadCount > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
-              {unreadCount > 9 ? "9+" : unreadCount}
-            </span>
-          )}
-        </Button>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative"
+            aria-label="Notifikasi"
+          />
+        }
+      >
+        <Bell className="h-5 w-5 text-slate-600" />
+        {unreadCount > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
+            {unreadCount > 9 ? "9+" : unreadCount}
+          </span>
+        )}
       </PopoverTrigger>
 
       <PopoverContent align="end" className="w-80 p-0 sm:w-96">
@@ -137,7 +139,10 @@ export function NotificationPopover({ enabled }: { enabled: boolean }) {
                     <p className="line-clamp-2 text-xs text-slate-600">
                       {item.message}
                     </p>
-                    <p className="text-[11px] text-slate-400">
+                    <p
+                      suppressHydrationWarning
+                      className="text-[11px] text-slate-400"
+                    >
                       {new Date(item.createdAt).toLocaleString("id-ID", {
                         day: "2-digit",
                         month: "short",

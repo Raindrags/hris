@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CarFront, ChevronLeft, ChevronRight, Menu } from "lucide-react";
@@ -18,7 +19,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
 import { Role } from "../../types/fleet";
 import { SIDEBAR_NAV_GROUPS } from "../../config/navigation";
 
@@ -29,7 +29,7 @@ interface SidebarNavListProps {
 }
 
 function SidebarNavList({ role, collapsed, onNavigate }: SidebarNavListProps) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const activeRole: Role = role ?? "USER";
 
   return (
@@ -51,36 +51,48 @@ function SidebarNavList({ role, collapsed, onNavigate }: SidebarNavListProps) {
               const Icon = item.icon;
               const isActive = item.exact
                 ? pathname === item.href
-                : pathname.startsWith(item.href);
+                : pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
 
-              const linkNode = (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={onNavigate}
-                  className={cn(
-                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-                    collapsed && "justify-center px-2",
-                    isActive
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {!collapsed && <span className="truncate">{item.title}</span>}
-                </Link>
+              const linkClassName = cn(
+                "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                collapsed && "justify-center px-2",
+                isActive
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
               );
 
               if (collapsed) {
                 return (
                   <Tooltip key={item.href}>
-                    <TooltipTrigger>{linkNode}</TooltipTrigger>
+                    <TooltipTrigger
+                      render={
+                        <Link
+                          href={item.href}
+                          onClick={onNavigate}
+                          aria-label={item.title}
+                          className={linkClassName}
+                        />
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                    </TooltipTrigger>
                     <TooltipContent side="right">{item.title}</TooltipContent>
                   </Tooltip>
                 );
               }
 
-              return linkNode;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  className={linkClassName}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.title}</span>
+                </Link>
+              );
             })}
           </div>
         );
@@ -96,6 +108,13 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar({ role, collapsed, onToggle }: AppSidebarProps) {
+  const homeHref =
+    role === "DRIVER"
+      ? "/carfleet/driver"
+      : role === "ADMIN_GA" || role === "ADMIN"
+        ? "/carfleet/admin"
+        : "/carfleet/peminjam";
+
   return (
     <aside
       className={cn(
@@ -103,15 +122,14 @@ export function AppSidebar({ role, collapsed, onToggle }: AppSidebarProps) {
         collapsed ? "w-16" : "w-64",
       )}
     >
-      <div className="flex h-16 items-center justify-between border-b px-3">
+      <div
+        className={cn(
+          "flex h-16 items-center border-b px-3",
+          collapsed ? "justify-center" : "justify-between",
+        )}
+      >
         <Link
-          href={
-            role === "DRIVER"
-              ? "/carfleet/driver"
-              : role === "ADMIN_GA" || role === "ADMIN"
-                ? "/carfleet/admin"
-                : "/carfleet/peminjam"
-          }
+          href={homeHref}
           className={cn(
             "flex items-center gap-2.5 overflow-hidden",
             collapsed && "justify-center",
@@ -145,7 +163,7 @@ export function AppSidebar({ role, collapsed, onToggle }: AppSidebarProps) {
         )}
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <SidebarNavList role={role} collapsed={collapsed} />
       </ScrollArea>
 
@@ -171,15 +189,17 @@ export function MobileSidebar({ role }: { role?: Role }) {
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="md:hidden"
-          aria-label="Buka menu navigasi"
-        >
-          <Menu className="h-5 w-5" />
-        </Button>
+      <SheetTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            className="md:hidden"
+            aria-label="Buka menu navigasi"
+          />
+        }
+      >
+        <Menu className="h-5 w-5" />
       </SheetTrigger>
       <SheetContent side="left" className="w-72 p-0">
         <SheetHeader className="border-b px-4 py-4 text-left">

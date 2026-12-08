@@ -89,7 +89,7 @@ function getInitials(name?: string) {
 }
 
 export function TopNavbar({ user, onLogout }: TopNavbarProps) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const pageTitle =
     ROUTE_TITLES[pathname] ?? "Sistem Peminjaman Kendaraan Sekolah";
 
@@ -177,7 +177,7 @@ export function TopNavbar({ user, onLogout }: TopNavbarProps) {
             className="hidden gap-1 border-blue-200 bg-blue-50 text-blue-700 sm:inline-flex"
           >
             <ShieldCheck className="h-3.5 w-3.5" />
-            {ROLE_LABELS[effectiveUser.role]}
+            {ROLE_LABELS[effectiveUser.role] ?? effectiveUser.role}
           </Badge>
         )}
 
@@ -194,24 +194,26 @@ export function TopNavbar({ user, onLogout }: TopNavbarProps) {
         <NotificationPopover enabled={Boolean(effectiveUser)} />
 
         <DropdownMenu>
-          <DropdownMenuTrigger>
-            <Button
-              variant="ghost"
-              className="flex h-9 items-center gap-2 rounded-full pl-1 pr-2"
-            >
-              <Avatar className="h-8 w-8">
-                <AvatarImage
-                  src={effectiveUser?.image ?? undefined}
-                  alt={displayName}
-                />
-                <AvatarFallback className="bg-slate-900 text-xs text-white">
-                  {getInitials(displayName)}
-                </AvatarFallback>
-              </Avatar>
-              <span className="hidden max-w-36 truncate text-sm font-medium text-slate-700 md:inline">
-                {displayName}
-              </span>
-            </Button>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                className="flex h-9 items-center gap-2 rounded-full pl-1 pr-2"
+              />
+            }
+          >
+            <Avatar className="h-8 w-8">
+              <AvatarImage
+                src={effectiveUser?.image ?? undefined}
+                alt={displayName}
+              />
+              <AvatarFallback className="bg-slate-900 text-xs text-white">
+                {getInitials(displayName)}
+              </AvatarFallback>
+            </Avatar>
+            <span className="hidden max-w-36 truncate text-sm font-medium text-slate-700 md:inline">
+              {displayName}
+            </span>
           </DropdownMenuTrigger>
 
           <DropdownMenuContent align="end" className="w-56">
