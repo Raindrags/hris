@@ -1,13 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CalendarClock,
+  CarFront,
   Loader2,
   MapPin,
+  Phone,
+  Search,
   Send,
+  UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -17,9 +22,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { fleetApi } from '@/app/carfleet/lib/fleet-api';
+import type { FleetUser } from '@/app/carfleet/types/admin-fleet';
 import { DayAvailability, Vehicle } from '@/app/carfleet/types/fleet';
 import { useCreateBooking } from '@/app/carfleet/hooks/fleet/fleet/use-booking-mutations';
 import { hasTimeConflict } from '@/app/carfleet/lib/fleet-calendar';
+
+interface LoggedInUserInfo {
+  id?: string;
+  name: string;
+  phone?: string;
+}
 
 interface BookingFormProps {
   selectedVehicle: Vehicle | null;
@@ -29,7 +42,145 @@ interface BookingFormProps {
   onChangeStartTime: (val: string) => void;
   onChangeEndTime: (val: string) => void;
   dayAvailability: DayAvailability | null;
+  drivers?: FleetUser[];
+  currentUser?: LoggedInUserInfo | null;
   onSuccess: () => void;
+}
+
+type DriverSelectionMode = 'SELF' | 'OTHER';
+
+function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
+  if (!rawObj || typeof rawObj !== 'object') return null;
+
+  const record = rawObj as Record<string, unknown>;
+  const nested =
+    (record.user as Record<string, unknown> | undefined) ??
+    (record.data as Record<string, unknown> | undefined) ??
+    (record.profile as Record<string, unknown> | undefined) ??
+    record;
+
+  if (!nested || typeof nested !== 'object') return null;
+
+  const resolvedName =
+    (nested.name as string) ||
+    (nested.fullName as string) ||
+    (nested.full_name as string) ||
+    (nested.nama as string) ||
+    (nested.username as string);
+
+  if (!resolvedName || typeof resolvedName !== 'string' || !resolvedName.trim()) {
+    return null;
+  }
+
+  const hasUserIdentifier =
+    Boolean(nested.email) ||
+    Boolean(nested.role) ||
+    Boolean(nested.nik) ||
+    Boolean(nested.nip) ||
+    Boolean(nested.divisi) ||
+    Boolean(nested.divisiId) ||
+    Boolean(nested.phone) ||
+    Boolean(nested.noHp) ||
+    Boolean(nested.id) ||
+    Boolean(nested.userId);
+
+  if (!hasUserIdentifier) return null;
+
+  return {
+    id:
+      (nested.id as string) ||
+      (nested.userId as string) ||
+      (nested.sub as string) ||
+      undefined,
+    name: resolvedName.trim(),
+    phone:
+      (nested.phone as string) ||
+      (nested.noHp as string) ||
+      (nested.no_hp as string) ||
+      (nested.whatsapp as string) ||
+      undefined,
+  };
+}
+
+function decodeJwtPayload(token: string): LoggedInUserInfo | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const jsonPayload = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join('')
+    );
+    return extractUserFromObject(JSON.parse(jsonPayload));
+  } catch {
+    return null;
+  }
+}
+
+function readLoggedInUserFromWebStorage(): LoggedInUserInfo | null {
+  if (typeof window === 'undefined') return null;
+
+  const storages: Storage[] = [window.localStorage, window.sessionStorage];
+  const priorityKeys = [
+    'user',
+    'auth_user',
+    'currentUser',
+    'carfleet_user',
+    'hris_user',
+    'smw_user',
+    'magic_user',
+  ];
+
+  for (const storage of storages) {
+    for (const key of priorityKeys) {
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        const found = extractUserFromObject(parsed);
+        if (found) return found;
+      } catch {
+        const fromJwt = decodeJwtPayload(raw);
+        if (fromJwt) return fromJwt;
+      }
+    }
+  }
+
+  for (const storage of storages) {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (!key) continue;
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+
+      if (raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw);
+          const found = extractUserFromObject(parsed);
+          if (found) return found;
+        } catch {
+          // Abaikan JSON tidak valid
+        }
+      } else if (raw.split('.').length === 3) {
+        const fromJwt = decodeJwtPayload(raw);
+        if (fromJwt) return fromJwt;
+      }
+    }
+  }
+
+  return null;
+}
+
+function getDivisiLabel(user: FleetUser): string | null {
+  const rawDivisi = (
+    user as FleetUser & { divisi?: { name?: string } | string | null }
+  ).divisi;
+
+  if (!rawDivisi) return null;
+  if (typeof rawDivisi === 'string') return rawDivisi;
+  return rawDivisi.name ?? null;
 }
 
 export function BookingForm({
@@ -40,24 +191,204 @@ export function BookingForm({
   onChangeStartTime,
   onChangeEndTime,
   dayAvailability,
+  drivers = [],
+  currentUser = null,
   onSuccess,
 }: BookingFormProps) {
   const { createBooking, isSubmitting } = useCreateBooking();
+
+  const [loggedInUser, setLoggedInUser] = useState<LoggedInUserInfo | null>(
+    currentUser
+  );
+  const [fetchedEmployees, setFetchedEmployees] = useState<FleetUser[]>([]);
+  const [isLoadingEmployees, setIsLoadingEmployees] = useState(false);
 
   const [returnDate, setReturnDate] = useState(selectedDate);
   const [destination, setDestination] = useState('');
   const [purpose, setPurpose] = useState('');
   const [passengerCount, setPassengerCount] = useState(2);
   const [needDriver, setNeedDriver] = useState(true);
+  const [driverMode, setDriverMode] = useState<DriverSelectionMode>('SELF');
+  const [employeeSearch, setEmployeeSearch] = useState('');
+  const [selectedOtherDriverId, setSelectedOtherDriverId] = useState('');
   const [allowRideShare, setAllowRideShare] = useState(true);
   const [notes, setNotes] = useState('');
+
+  // Sinkronkan user yang sedang login dari prop, web storage, atau sesi aktif
+  const syncCurrentUser = useCallback(async () => {
+    if (currentUser?.name) {
+      setLoggedInUser(currentUser);
+      return;
+    }
+
+    const fromStorage = readLoggedInUserFromWebStorage();
+    if (fromStorage) {
+      setLoggedInUser(fromStorage);
+      return;
+    }
+
+    const existingSessionEndpoints = ['/api/auth/me', '/api/carfleet/auth/me'];
+    for (const url of existingSessionEndpoints) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const found = extractUserFromObject(data);
+        if (found) {
+          setLoggedInUser(found);
+          return;
+        }
+      } catch {
+        // Lanjutkan ke kandidat berikutnya
+      }
+    }
+  }, [currentUser]);
+
+  // Ambil daftar seluruh pegawai dari fleetApi yang sudah tersedia
+  const loadEmployeesFromFleetApi = useCallback(async () => {
+    const api = fleetApi as unknown as {
+      getUsers?: () => Promise<unknown>;
+      getEmployees?: () => Promise<unknown>;
+      getAllUsers?: () => Promise<unknown>;
+      getDrivers?: () => Promise<unknown>;
+    };
+
+    const loader =
+      api.getUsers ?? api.getEmployees ?? api.getAllUsers ?? api.getDrivers;
+    if (!loader) return;
+
+    setIsLoadingEmployees(true);
+    try {
+      const raw = await loader.call(fleetApi);
+      const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray((raw as { data?: unknown })?.data)
+          ? ((raw as { data: FleetUser[] }).data)
+          : Array.isArray((raw as { users?: unknown })?.users)
+            ? ((raw as { users: FleetUser[] }).users)
+            : [];
+
+      setFetchedEmployees(list as FleetUser[]);
+    } catch {
+      // Tetap gunakan prop `drivers` jika pemanggilan gagal
+    } finally {
+      setIsLoadingEmployees(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    syncCurrentUser();
+    loadEmployeesFromFleetApi();
+
+    const handleAuthUpdate = () => {
+      const updated = readLoggedInUserFromWebStorage();
+      if (updated) setLoggedInUser(updated);
+    };
+
+    window.addEventListener('auth-user-updated', handleAuthUpdate);
+    window.addEventListener('storage', handleAuthUpdate);
+    return () => {
+      window.removeEventListener('auth-user-updated', handleAuthUpdate);
+      window.removeEventListener('storage', handleAuthUpdate);
+    };
+  }, [syncCurrentUser, loadEmployeesFromFleetApi]);
 
   // Sinkronkan estimasi tanggal kembali saat tanggal peminjaman di kalender berubah
   useEffect(() => {
     setReturnDate(selectedDate);
   }, [selectedDate]);
 
+  // Gabungkan daftar pegawai dari fleetApi dan prop drivers tanpa duplikasi
+  const employeeList = useMemo(() => {
+    const map = new Map<string, FleetUser>();
+    for (const item of [...fetchedEmployees, ...drivers]) {
+      if (item?.id && item?.name) {
+        map.set(item.id, item);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.name.localeCompare(b.name, 'id')
+    );
+  }, [fetchedEmployees, drivers]);
+
+  // Cocokkan user login dengan data FleetUser untuk melengkapi ID & nomor WhatsApp
+  const matchedLoggedInEmployee = useMemo(() => {
+    if (!loggedInUser) return null;
+    return (
+      employeeList.find(
+        (emp) =>
+          (loggedInUser.id && emp.id === loggedInUser.id) ||
+          emp.name.toLowerCase() === loggedInUser.name.toLowerCase()
+      ) ?? null
+    );
+  }, [employeeList, loggedInUser]);
+
   const effectiveReturnDate = returnDate || selectedDate;
+  const borrowerId = loggedInUser?.id || matchedLoggedInEmployee?.id;
+  const borrowerName = loggedInUser?.name || '';
+  const borrowerPhone =
+    loggedInUser?.phone || matchedLoggedInEmployee?.phone || undefined;
+
+  // Daftar pegawai untuk pilihan "Pengemudi Lain" (mengecualikan diri sendiri + filter pencarian)
+  const filteredOtherEmployees = useMemo(() => {
+    const keyword = employeeSearch.trim().toLowerCase();
+
+    return employeeList.filter((emp) => {
+      if (borrowerId && emp.id === borrowerId) return false;
+      if (
+        !borrowerId &&
+        borrowerName &&
+        emp.name.toLowerCase() === borrowerName.toLowerCase()
+      ) {
+        return false;
+      }
+
+      if (!keyword) return true;
+
+      const divisi = getDivisiLabel(emp)?.toLowerCase() || '';
+      const phone = emp.phone?.toLowerCase() || '';
+      return (
+        emp.name.toLowerCase().includes(keyword) ||
+        divisi.includes(keyword) ||
+        phone.includes(keyword)
+      );
+    });
+  }, [employeeList, employeeSearch, borrowerId, borrowerName]);
+
+  const selectedOtherEmployee = useMemo(() => {
+    if (!selectedOtherDriverId) return null;
+    return (
+      employeeList.find((emp) => emp.id === selectedOtherDriverId) ?? null
+    );
+  }, [employeeList, selectedOtherDriverId]);
+
+  // Data driver terpilih (ID, Nama, dan Nomor WhatsApp untuk tampilan UI) saat lepas kunci
+  const resolvedDriver = useMemo(() => {
+    if (needDriver) {
+      return { id: undefined, name: '', phone: undefined };
+    }
+
+    if (driverMode === 'SELF') {
+      return {
+        id: borrowerId,
+        name: borrowerName,
+        phone: borrowerPhone,
+      };
+    }
+
+    return {
+      id: selectedOtherEmployee?.id,
+      name: selectedOtherEmployee?.name || '',
+      phone: selectedOtherEmployee?.phone || undefined,
+    };
+  }, [
+    needDriver,
+    driverMode,
+    borrowerId,
+    borrowerName,
+    borrowerPhone,
+    selectedOtherEmployee,
+  ]);
 
   const isInvalidTimeRange = useMemo(() => {
     if (!selectedDate || !effectiveReturnDate || !startTime || !endTime) {
@@ -87,14 +418,56 @@ export function BookingForm({
 
   const isMaintenance = selectedVehicle?.activeStatus === 'MAINTENANCE';
 
+  const isMissingDriverSelection =
+    !needDriver && resolvedDriver.name.trim().length === 0;
+
   const canSubmit =
     !isSubmitting &&
     !isInvalidTimeRange &&
     !conflict &&
     !isOverCapacity &&
     !isMaintenance &&
+    !isMissingDriverSelection &&
     destination.trim().length > 0 &&
     purpose.trim().length > 0;
+
+  const handleToggleNeedDriver = (checked: boolean) => {
+    setNeedDriver(checked);
+    if (!checked) {
+      setDriverMode('SELF');
+      setSelectedOtherDriverId('');
+      setEmployeeSearch('');
+    }
+  };
+
+  const handleSearchEmployeeChange = (value: string) => {
+    setEmployeeSearch(value);
+
+    const keyword = value.trim().toLowerCase();
+    if (!keyword) return;
+
+    const matches = employeeList.filter((emp) => {
+      if (borrowerId && emp.id === borrowerId) return false;
+      if (
+        !borrowerId &&
+        borrowerName &&
+        emp.name.toLowerCase() === borrowerName.toLowerCase()
+      ) {
+        return false;
+      }
+      const divisi = getDivisiLabel(emp)?.toLowerCase() || '';
+      const phone = emp.phone?.toLowerCase() || '';
+      return (
+        emp.name.toLowerCase().includes(keyword) ||
+        divisi.includes(keyword) ||
+        phone.includes(keyword)
+      );
+    });
+
+    if (matches.length === 1) {
+      setSelectedOtherDriverId(matches[0].id);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +475,9 @@ export function BookingForm({
 
     try {
       await createBooking({
+        userId: borrowerId,
+        picName: borrowerName || undefined,
+        picPhone: borrowerPhone,
         vehicleId: selectedVehicle?.id ?? null,
         startAt: new Date(`${selectedDate}T${startTime}:00`).toISOString(),
         endAt: new Date(`${effectiveReturnDate}T${endTime}:00`).toISOString(),
@@ -109,6 +485,8 @@ export function BookingForm({
         purpose: purpose.trim(),
         passengerCount,
         needDriver,
+        driverId: !needDriver ? resolvedDriver.id : undefined,
+        driverName: !needDriver ? resolvedDriver.name : undefined,
         allowRideShare,
         notes: notes.trim() || undefined,
       });
@@ -122,6 +500,9 @@ export function BookingForm({
       setDestination('');
       setPurpose('');
       setNotes('');
+      setSelectedOtherDriverId('');
+      setEmployeeSearch('');
+      setDriverMode('SELF');
       onSuccess();
     } catch (err) {
       toast.error(
@@ -184,6 +565,20 @@ export function BookingForm({
               </AlertDescription>
             </Alert>
           )}
+
+          {/* Nama Peminjam (Otomatis dari Akun yang Login) */}
+          <div className="space-y-1.5">
+            <Label htmlFor="borrowerName" className="flex items-center gap-1.5">
+              <UserCheck className="h-3.5 w-3.5 text-blue-600" />
+              Nama Peminjam (PIC)
+            </Label>
+            <Input
+              id="borrowerName"
+              value={borrowerName || 'Menggunakan akun login aktif'}
+              readOnly
+              className="bg-slate-50 font-medium text-slate-800"
+            />
+          </div>
 
           {/* Baris 1: Tanggal & Jam Berangkat / Kembali */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -291,38 +686,177 @@ export function BookingForm({
           </div>
 
           {/* Opsi Switch: Butuh Driver & Izinkan Ride Share */}
-          <div className="grid grid-cols-1 gap-3 rounded-xl border bg-slate-50/70 p-4 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <Label htmlFor="needDriver" className="text-sm font-medium">
-                  Butuh Driver Sekolah
-                </Label>
-                <p className="text-xs text-slate-500">
-                  Matikan jika kamu mengemudi sendiri (lepas kunci).
-                </p>
+          <div className="space-y-4 rounded-xl border bg-slate-50/70 p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <Label htmlFor="needDriver" className="text-sm font-medium">
+                    Butuh Driver Sekolah
+                  </Label>
+                  <p className="text-xs text-slate-500">
+                    Matikan jika kamu mengemudi sendiri (lepas kunci).
+                  </p>
+                </div>
+                <Switch
+                  id="needDriver"
+                  checked={needDriver}
+                  onCheckedChange={handleToggleNeedDriver}
+                />
               </div>
-              <Switch
-                id="needDriver"
-                checked={needDriver}
-                onCheckedChange={setNeedDriver}
-              />
+
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <Label
+                    htmlFor="allowRideShare"
+                    className="text-sm font-medium"
+                  >
+                    Buka Bursa Ride Share
+                  </Label>
+                  <p className="text-xs text-slate-500">
+                    Izinkan rekan satu arah menumpang jika ada kursi kosong.
+                  </p>
+                </div>
+                <Switch
+                  id="allowRideShare"
+                  checked={allowRideShare}
+                  onCheckedChange={setAllowRideShare}
+                />
+              </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <Label htmlFor="allowRideShare" className="text-sm font-medium">
-                  Buka Bursa Ride Share
-                </Label>
-                <p className="text-xs text-slate-500">
-                  Izinkan rekan satu arah menumpang jika ada kursi kosong.
-                </p>
+            {/* Form Tambahan Saat Toggle "Butuh Driver Sekolah" Dimatikan */}
+            {!needDriver && (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <Label
+                    htmlFor="driverSelect"
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-800"
+                  >
+                    <CarFront className="h-4 w-4 text-indigo-600" />
+                    Nama Driver
+                  </Label>
+
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setDriverMode('SELF')}
+                      className={`rounded-md px-3 py-1 font-semibold transition ${
+                        driverMode === 'SELF'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Diri Sendiri{borrowerName ? ` (${borrowerName})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDriverMode('OTHER')}
+                      className={`rounded-md px-3 py-1 font-semibold transition ${
+                        driverMode === 'OTHER'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Pengemudi Lain
+                    </button>
+                  </div>
+                </div>
+
+                {driverMode === 'SELF' ? (
+                  <div className="space-y-1.5">
+                    <Input
+                      id="driverSelect"
+                      value={borrowerName}
+                      readOnly
+                      placeholder="Nama driver otomatis mengikuti akun login"
+                      className="bg-slate-50 text-xs font-semibold text-slate-800"
+                      required
+                    />
+                    <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <Phone className="h-3.5 w-3.5 text-emerald-600" />
+                      No. WhatsApp:{' '}
+                      <strong className="text-slate-800">
+                        {borrowerPhone || 'Belum terdaftar'}
+                      </strong>
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {/* Textbox Search Pegawai */}
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                      <Input
+                        type="text"
+                        value={employeeSearch}
+                        onChange={(e) =>
+                          handleSearchEmployeeChange(e.target.value)
+                        }
+                        placeholder="Cari nama pegawai, divisi, atau nomor WhatsApp..."
+                        className="h-9 rounded-xl pr-8 pl-8 text-xs"
+                      />
+                      {employeeSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setEmployeeSearch('')}
+                          title="Hapus pencarian"
+                          className="absolute top-2.5 right-2.5 text-slate-400 hover:text-slate-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Select Box Daftar Pegawai */}
+                    <select
+                      id="driverSelect"
+                      value={selectedOtherDriverId}
+                      onChange={(e) => setSelectedOtherDriverId(e.target.value)}
+                      disabled={isLoadingEmployees}
+                      required
+                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <option value="">
+                        {isLoadingEmployees
+                          ? 'Memuat daftar pegawai...'
+                          : filteredOtherEmployees.length === 0
+                            ? '-- Pegawai tidak ditemukan --'
+                            : `-- Pilih Pegawai (${filteredOtherEmployees.length} tersedia) --`}
+                      </option>
+                      {filteredOtherEmployees.map((emp) => {
+                        const divisi = getDivisiLabel(emp);
+                        return (
+                          <option key={emp.id} value={emp.id}>
+                            {emp.name}
+                            {divisi ? ` (${divisi})` : ''}
+                            {emp.phone ? ` — WA: ${emp.phone}` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    {selectedOtherEmployee && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
+                        <span className="font-bold text-slate-800">
+                          {selectedOtherEmployee.name}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-slate-600">
+                          <Phone className="h-3.5 w-3.5 text-emerald-600" />
+                          {selectedOtherEmployee.phone ? (
+                            <strong className="text-emerald-700">
+                              WA: {selectedOtherEmployee.phone}
+                            </strong>
+                          ) : (
+                            <span className="text-amber-600">
+                              Nomor WA belum tersedia
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <Switch
-                id="allowRideShare"
-                checked={allowRideShare}
-                onCheckedChange={setAllowRideShare}
-              />
-            </div>
+            )}
           </div>
 
           {/* Tombol Aksi Utama */}
