@@ -45,7 +45,7 @@ export interface AppNotification {
 }
 
 export type VehicleType = 'CAR' | 'BUS' | 'MOTORCYCLE';
-export type VehicleActiveStatus = 'ACTIVE' | 'MAINTENANCE' | 'INACTIVE';
+export type VehicleActiveStatus = 'ACTIVE' | 'MAINTENANCE' | 'INACTIVE' | 'NON_ACTIVE';
 export type VehicleActivityStatus = 'AVAILABLE' | 'IN_USE' | 'BOOKED';
 
 export interface Vehicle {
