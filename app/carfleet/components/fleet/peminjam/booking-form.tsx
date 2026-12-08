@@ -1,6 +1,6 @@
-'use client';
+"use client";
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CalendarClock,
@@ -13,24 +13,32 @@ import {
   UserCheck,
   Users,
   X,
-} from 'lucide-react';
-import { toast } from 'sonner';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
-import { fleetApi } from '@/app/carfleet/lib/fleet-api';
-import type { FleetUser } from '@/app/carfleet/types/admin-fleet';
-import { DayAvailability, Vehicle } from '@/app/carfleet/types/fleet';
-import { useCreateBooking } from '@/app/carfleet/hooks/fleet/fleet/use-booking-mutations';
-import { hasTimeConflict } from '@/app/carfleet/lib/fleet-calendar';
+} from "lucide-react";
+import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { fleetApi } from "@/app/carfleet/lib/fleet-api";
+import type { FleetUser } from "@/app/carfleet/types/admin-fleet";
+import { DayAvailability, Vehicle } from "@/app/carfleet/types/fleet";
+import { useCreateBooking } from "@/app/carfleet/hooks/fleet/fleet/use-booking-mutations";
+import { hasTimeConflict } from "@/app/carfleet/lib/fleet-calendar";
 
 interface LoggedInUserInfo {
   id?: string;
+  email?: string;
   name: string;
+  phone?: string;
+}
+
+interface TokenClaims {
+  id?: string;
+  email?: string;
+  name?: string;
   phone?: string;
 }
 
@@ -47,11 +55,28 @@ interface BookingFormProps {
   onSuccess: () => void;
 }
 
-type DriverSelectionMode = 'SELF' | 'OTHER';
+type DriverSelectionMode = "SELF" | "OTHER";
 
-function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
-  if (!rawObj || typeof rawObj !== 'object') return null;
+const TOKEN_STORAGE_KEYS = [
+  "access_token",
+  "token",
+  "auth_token",
+  "jwt",
+  "smw_token",
+  "carfleet_token",
+];
 
+const USER_STORAGE_KEYS = [
+  "auth_user",
+  "currentUser",
+  "smw_user",
+  "hris_user",
+  "carfleet_user",
+  "user",
+];
+
+function extractUserRecord(rawObj: unknown): Record<string, unknown> | null {
+  if (!rawObj || typeof rawObj !== "object") return null;
   const record = rawObj as Record<string, unknown>;
   const nested =
     (record.user as Record<string, unknown> | undefined) ??
@@ -59,7 +84,12 @@ function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
     (record.profile as Record<string, unknown> | undefined) ??
     record;
 
-  if (!nested || typeof nested !== 'object') return null;
+  return nested && typeof nested === "object" ? nested : null;
+}
+
+function parseUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
+  const nested = extractUserRecord(rawObj);
+  if (!nested) return null;
 
   const resolvedName =
     (nested.name as string) ||
@@ -68,7 +98,11 @@ function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
     (nested.nama as string) ||
     (nested.username as string);
 
-  if (!resolvedName || typeof resolvedName !== 'string' || !resolvedName.trim()) {
+  if (
+    !resolvedName ||
+    typeof resolvedName !== "string" ||
+    !resolvedName.trim()
+  ) {
     return null;
   }
 
@@ -82,7 +116,8 @@ function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
     Boolean(nested.phone) ||
     Boolean(nested.noHp) ||
     Boolean(nested.id) ||
-    Boolean(nested.userId);
+    Boolean(nested.userId) ||
+    Boolean(nested.sub);
 
   if (!hasUserIdentifier) return null;
 
@@ -92,6 +127,7 @@ function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
       (nested.userId as string) ||
       (nested.sub as string) ||
       undefined,
+    email: (nested.email as string) || undefined,
     name: resolvedName.trim(),
     phone:
       (nested.phone as string) ||
@@ -102,70 +138,92 @@ function extractUserFromObject(rawObj: unknown): LoggedInUserInfo | null {
   };
 }
 
-function decodeJwtPayload(token: string): LoggedInUserInfo | null {
+function getActiveJwtToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const storages: Storage[] = [window.sessionStorage, window.localStorage];
+
+  for (const storage of storages) {
+    for (const key of TOKEN_STORAGE_KEYS) {
+      const raw = storage.getItem(key)?.trim();
+      if (!raw) continue;
+      const cleaned = raw.replace(/^Bearer\s+/i, "").replace(/^"|"$/g, "");
+      if (cleaned.split(".").length === 3) {
+        return cleaned;
+      }
+    }
+  }
+  return null;
+}
+
+function decodeJwtClaims(token: string): TokenClaims | null {
   try {
-    const parts = token.split('.');
+    const parts = token.split(".");
     if (parts.length !== 3) return null;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const jsonPayload = decodeURIComponent(
       atob(base64)
-        .split('')
+        .split("")
         .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
-        .join('')
+        .join(""),
     );
-    return extractUserFromObject(JSON.parse(jsonPayload));
+    const payload = extractUserRecord(JSON.parse(jsonPayload));
+    if (!payload) return null;
+
+    const rawName =
+      (payload.name as string) ||
+      (payload.fullName as string) ||
+      (payload.full_name as string) ||
+      (payload.nama as string) ||
+      (payload.username as string);
+
+    return {
+      id:
+        (payload.sub as string) ||
+        (payload.id as string) ||
+        (payload.userId as string) ||
+        undefined,
+      email: (payload.email as string) || undefined,
+      name: rawName?.trim() || undefined,
+      phone:
+        (payload.phone as string) ||
+        (payload.noHp as string) ||
+        (payload.whatsapp as string) ||
+        undefined,
+    };
   } catch {
     return null;
   }
 }
 
-function readLoggedInUserFromWebStorage(): LoggedInUserInfo | null {
-  if (typeof window === 'undefined') return null;
-
-  const storages: Storage[] = [window.localStorage, window.sessionStorage];
-  const priorityKeys = [
-    'user',
-    'auth_user',
-    'currentUser',
-    'carfleet_user',
-    'hris_user',
-    'smw_user',
-    'magic_user',
-  ];
+function readExplicitStorageUser(
+  tokenClaims: TokenClaims | null,
+): LoggedInUserInfo | null {
+  if (typeof window === "undefined") return null;
+  const storages: Storage[] = [window.sessionStorage, window.localStorage];
 
   for (const storage of storages) {
-    for (const key of priorityKeys) {
+    for (const key of USER_STORAGE_KEYS) {
       const raw = storage.getItem(key);
       if (!raw) continue;
       try {
-        const parsed = JSON.parse(raw);
-        const found = extractUserFromObject(parsed);
-        if (found) return found;
-      } catch {
-        const fromJwt = decodeJwtPayload(raw);
-        if (fromJwt) return fromJwt;
-      }
-    }
-  }
+        const parsed = parseUserFromObject(JSON.parse(raw));
+        if (!parsed) continue;
 
-  for (const storage of storages) {
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
-      if (!key) continue;
-      const raw = storage.getItem(key);
-      if (!raw) continue;
-
-      if (raw.startsWith('{')) {
-        try {
-          const parsed = JSON.parse(raw);
-          const found = extractUserFromObject(parsed);
-          if (found) return found;
-        } catch {
-          // Abaikan JSON tidak valid
+        // Tolak cache storage jika tidak cocok dengan ID/email pada token JWT aktif
+        if (tokenClaims?.id && parsed.id && parsed.id !== tokenClaims.id) {
+          continue;
         }
-      } else if (raw.split('.').length === 3) {
-        const fromJwt = decodeJwtPayload(raw);
-        if (fromJwt) return fromJwt;
+        if (
+          tokenClaims?.email &&
+          parsed.email &&
+          parsed.email.toLowerCase() !== tokenClaims.email.toLowerCase()
+        ) {
+          continue;
+        }
+
+        return parsed;
+      } catch {
+        // Abaikan JSON tidak valid
       }
     }
   }
@@ -179,7 +237,7 @@ function getDivisiLabel(user: FleetUser): string | null {
   ).divisi;
 
   if (!rawDivisi) return null;
-  if (typeof rawDivisi === 'string') return rawDivisi;
+  if (typeof rawDivisi === "string") return rawDivisi;
   return rawDivisi.name ?? null;
 }
 
@@ -198,53 +256,82 @@ export function BookingForm({
   const { createBooking, isSubmitting } = useCreateBooking();
 
   const [loggedInUser, setLoggedInUser] = useState<LoggedInUserInfo | null>(
-    currentUser
+    currentUser,
   );
+  const [tokenIdentity, setTokenIdentity] = useState<TokenClaims | null>(null);
   const [fetchedEmployees, setFetchedEmployees] = useState<FleetUser[]>([]);
   const [isLoadingEmployees, setIsLoadingEmployees] = useState(false);
 
   const [returnDate, setReturnDate] = useState(selectedDate);
-  const [destination, setDestination] = useState('');
-  const [purpose, setPurpose] = useState('');
+  const [destination, setDestination] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [passengerCount, setPassengerCount] = useState(2);
   const [needDriver, setNeedDriver] = useState(true);
-  const [driverMode, setDriverMode] = useState<DriverSelectionMode>('SELF');
-  const [employeeSearch, setEmployeeSearch] = useState('');
-  const [selectedOtherDriverId, setSelectedOtherDriverId] = useState('');
+  const [driverMode, setDriverMode] = useState<DriverSelectionMode>("SELF");
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [selectedOtherDriverId, setSelectedOtherDriverId] = useState("");
   const [allowRideShare, setAllowRideShare] = useState(true);
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState("");
 
-  // Sinkronkan user yang sedang login dari prop, web storage, atau sesi aktif
+  // Sinkronkan user aktif dengan urutan prioritas: Prop -> JWT Token -> Endpoint Sesi -> Storage Terverifikasi
   const syncCurrentUser = useCallback(async () => {
     if (currentUser?.name) {
       setLoggedInUser(currentUser);
       return;
     }
 
-    const fromStorage = readLoggedInUserFromWebStorage();
-    if (fromStorage) {
-      setLoggedInUser(fromStorage);
-      return;
+    const activeToken = getActiveJwtToken();
+    const claims = activeToken ? decodeJwtClaims(activeToken) : null;
+    if (claims) {
+      setTokenIdentity(claims);
+      if (claims.name) {
+        setLoggedInUser({
+          id: claims.id,
+          email: claims.email,
+          name: claims.name,
+          phone: claims.phone,
+        });
+        return;
+      }
     }
 
-    const existingSessionEndpoints = ['/api/auth/me', '/api/carfleet/auth/me'];
-    for (const url of existingSessionEndpoints) {
+    // Cek endpoint sesi aktif menggunakan cookie maupun Bearer token
+    const sessionEndpoints = [
+      "/api/auth/me",
+      "/api/carfleet/auth/me",
+      "/api/carfleet/fleet/auth/me",
+      "/api/auth/profile",
+      "/api/users/me",
+    ];
+
+    for (const url of sessionEndpoints) {
       try {
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url, {
+          cache: "no-store",
+          credentials: "include",
+          headers: activeToken
+            ? { Authorization: `Bearer ${activeToken}` }
+            : undefined,
+        });
         if (!res.ok) continue;
         const data = await res.json();
-        const found = extractUserFromObject(data);
+        const found = parseUserFromObject(data);
         if (found) {
           setLoggedInUser(found);
           return;
         }
       } catch {
-        // Lanjutkan ke kandidat berikutnya
+        // Lanjutkan ke endpoint berikutnya
       }
+    }
+
+    const fromStorage = readExplicitStorageUser(claims);
+    if (fromStorage) {
+      setLoggedInUser(fromStorage);
     }
   }, [currentUser]);
 
-  // Ambil daftar seluruh pegawai dari fleetApi yang sudah tersedia
+  // Ambil daftar seluruh pegawai untuk dropdown pengemudi & pencocokan identitas akun login
   const loadEmployeesFromFleetApi = useCallback(async () => {
     const api = fleetApi as unknown as {
       getUsers?: () => Promise<unknown>;
@@ -253,22 +340,46 @@ export function BookingForm({
       getDrivers?: () => Promise<unknown>;
     };
 
-    const loader =
-      api.getUsers ?? api.getEmployees ?? api.getAllUsers ?? api.getDrivers;
-    if (!loader) return;
-
     setIsLoadingEmployees(true);
     try {
-      const raw = await loader.call(fleetApi);
-      const list = Array.isArray(raw)
-        ? raw
-        : Array.isArray((raw as { data?: unknown })?.data)
-          ? ((raw as { data: FleetUser[] }).data)
-          : Array.isArray((raw as { users?: unknown })?.users)
-            ? ((raw as { users: FleetUser[] }).users)
+      const customLoader = api.getUsers ?? api.getEmployees ?? api.getAllUsers;
+      if (customLoader) {
+        const raw = await customLoader.call(fleetApi);
+        const list = Array.isArray(raw)
+          ? raw
+          : Array.isArray((raw as { data?: unknown })?.data)
+            ? (raw as { data: FleetUser[] }).data
             : [];
+        if (list.length > 0) {
+          setFetchedEmployees(list as FleetUser[]);
+          return;
+        }
+      }
 
-      setFetchedEmployees(list as FleetUser[]);
+      // Ambil seluruh user dari endpoint /users (tanpa filter role=DRIVER)
+      const res = await fetch("/api/carfleet/fleet/users", {
+        cache: "no-store",
+        credentials: "include",
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const list = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+            ? json.data
+            : [];
+        if (list.length > 0) {
+          setFetchedEmployees(list as FleetUser[]);
+          return;
+        }
+      }
+
+      if (api.getDrivers) {
+        const fallbackDrivers = await api.getDrivers();
+        if (Array.isArray(fallbackDrivers)) {
+          setFetchedEmployees(fallbackDrivers);
+        }
+      }
     } catch {
       // Tetap gunakan prop `drivers` jika pemanggilan gagal
     } finally {
@@ -281,24 +392,22 @@ export function BookingForm({
     loadEmployeesFromFleetApi();
 
     const handleAuthUpdate = () => {
-      const updated = readLoggedInUserFromWebStorage();
-      if (updated) setLoggedInUser(updated);
+      syncCurrentUser();
     };
 
-    window.addEventListener('auth-user-updated', handleAuthUpdate);
-    window.addEventListener('storage', handleAuthUpdate);
+    window.addEventListener("auth-user-updated", handleAuthUpdate);
+    window.addEventListener("storage", handleAuthUpdate);
     return () => {
-      window.removeEventListener('auth-user-updated', handleAuthUpdate);
-      window.removeEventListener('storage', handleAuthUpdate);
+      window.removeEventListener("auth-user-updated", handleAuthUpdate);
+      window.removeEventListener("storage", handleAuthUpdate);
     };
   }, [syncCurrentUser, loadEmployeesFromFleetApi]);
 
-  // Sinkronkan estimasi tanggal kembali saat tanggal peminjaman di kalender berubah
   useEffect(() => {
     setReturnDate(selectedDate);
   }, [selectedDate]);
 
-  // Gabungkan daftar pegawai dari fleetApi dan prop drivers tanpa duplikasi
+  // Gabungkan daftar pegawai dari API dan prop drivers tanpa duplikasi
   const employeeList = useMemo(() => {
     const map = new Map<string, FleetUser>();
     for (const item of [...fetchedEmployees, ...drivers]) {
@@ -307,29 +416,51 @@ export function BookingForm({
       }
     }
     return Array.from(map.values()).sort((a, b) =>
-      a.name.localeCompare(b.name, 'id')
+      a.name.localeCompare(b.name, "id"),
     );
   }, [fetchedEmployees, drivers]);
 
-  // Cocokkan user login dengan data FleetUser untuk melengkapi ID & nomor WhatsApp
+  // Cocokkan user login / klaim JWT dengan data pegawai di database
   const matchedLoggedInEmployee = useMemo(() => {
-    if (!loggedInUser) return null;
+    const targetId = loggedInUser?.id || tokenIdentity?.id;
+    const targetEmail = (
+      loggedInUser?.email || tokenIdentity?.email
+    )?.toLowerCase();
+    const targetName = (
+      loggedInUser?.name || tokenIdentity?.name
+    )?.toLowerCase();
+
+    if (!targetId && !targetEmail && !targetName) return null;
+
     return (
-      employeeList.find(
-        (emp) =>
-          (loggedInUser.id && emp.id === loggedInUser.id) ||
-          emp.name.toLowerCase() === loggedInUser.name.toLowerCase()
-      ) ?? null
+      employeeList.find((emp) => {
+        const empEmail = (
+          emp as FleetUser & { email?: string | null }
+        ).email?.toLowerCase();
+
+        if (targetId && emp.id === targetId) return true;
+        if (targetEmail && empEmail && empEmail === targetEmail) return true;
+        if (targetName && emp.name.toLowerCase() === targetName) return true;
+        return false;
+      }) ?? null
     );
-  }, [employeeList, loggedInUser]);
+  }, [employeeList, loggedInUser, tokenIdentity]);
 
   const effectiveReturnDate = returnDate || selectedDate;
-  const borrowerId = loggedInUser?.id || matchedLoggedInEmployee?.id;
-  const borrowerName = loggedInUser?.name || '';
+  const borrowerId =
+    matchedLoggedInEmployee?.id || loggedInUser?.id || tokenIdentity?.id;
+  const borrowerName =
+    matchedLoggedInEmployee?.name ||
+    loggedInUser?.name ||
+    tokenIdentity?.name ||
+    "";
   const borrowerPhone =
-    loggedInUser?.phone || matchedLoggedInEmployee?.phone || undefined;
+    matchedLoggedInEmployee?.phone ||
+    loggedInUser?.phone ||
+    tokenIdentity?.phone ||
+    undefined;
 
-  // Daftar pegawai untuk pilihan "Pengemudi Lain" (mengecualikan diri sendiri + filter pencarian)
+  // Daftar pegawai untuk pilihan "Pengemudi Lain"
   const filteredOtherEmployees = useMemo(() => {
     const keyword = employeeSearch.trim().toLowerCase();
 
@@ -345,8 +476,8 @@ export function BookingForm({
 
       if (!keyword) return true;
 
-      const divisi = getDivisiLabel(emp)?.toLowerCase() || '';
-      const phone = emp.phone?.toLowerCase() || '';
+      const divisi = getDivisiLabel(emp)?.toLowerCase() || "";
+      const phone = emp.phone?.toLowerCase() || "";
       return (
         emp.name.toLowerCase().includes(keyword) ||
         divisi.includes(keyword) ||
@@ -357,18 +488,15 @@ export function BookingForm({
 
   const selectedOtherEmployee = useMemo(() => {
     if (!selectedOtherDriverId) return null;
-    return (
-      employeeList.find((emp) => emp.id === selectedOtherDriverId) ?? null
-    );
+    return employeeList.find((emp) => emp.id === selectedOtherDriverId) ?? null;
   }, [employeeList, selectedOtherDriverId]);
 
-  // Data driver terpilih (ID, Nama, dan Nomor WhatsApp untuk tampilan UI) saat lepas kunci
   const resolvedDriver = useMemo(() => {
     if (needDriver) {
-      return { id: undefined, name: '', phone: undefined };
+      return { id: undefined, name: "", phone: undefined };
     }
 
-    if (driverMode === 'SELF') {
+    if (driverMode === "SELF") {
       return {
         id: borrowerId,
         name: borrowerName,
@@ -378,7 +506,7 @@ export function BookingForm({
 
     return {
       id: selectedOtherEmployee?.id,
-      name: selectedOtherEmployee?.name || '',
+      name: selectedOtherEmployee?.name || "",
       phone: selectedOtherEmployee?.phone || undefined,
     };
   }, [
@@ -401,8 +529,7 @@ export function BookingForm({
 
   const conflict = useMemo(() => {
     if (!selectedVehicle || !dayAvailability) return null;
-    const checkEndTime =
-      effectiveReturnDate > selectedDate ? '23:59' : endTime;
+    const checkEndTime = effectiveReturnDate > selectedDate ? "23:59" : endTime;
     return hasTimeConflict(dayAvailability.busySlots, startTime, checkEndTime);
   }, [
     selectedVehicle,
@@ -416,7 +543,7 @@ export function BookingForm({
   const isOverCapacity =
     selectedVehicle !== null && passengerCount > selectedVehicle.capacity;
 
-  const isMaintenance = selectedVehicle?.activeStatus === 'MAINTENANCE';
+  const isMaintenance = selectedVehicle?.activeStatus === "MAINTENANCE";
 
   const isMissingDriverSelection =
     !needDriver && resolvedDriver.name.trim().length === 0;
@@ -434,9 +561,9 @@ export function BookingForm({
   const handleToggleNeedDriver = (checked: boolean) => {
     setNeedDriver(checked);
     if (!checked) {
-      setDriverMode('SELF');
-      setSelectedOtherDriverId('');
-      setEmployeeSearch('');
+      setDriverMode("SELF");
+      setSelectedOtherDriverId("");
+      setEmployeeSearch("");
     }
   };
 
@@ -455,8 +582,8 @@ export function BookingForm({
       ) {
         return false;
       }
-      const divisi = getDivisiLabel(emp)?.toLowerCase() || '';
-      const phone = emp.phone?.toLowerCase() || '';
+      const divisi = getDivisiLabel(emp)?.toLowerCase() || "";
+      const phone = emp.phone?.toLowerCase() || "";
       return (
         emp.name.toLowerCase().includes(keyword) ||
         divisi.includes(keyword) ||
@@ -491,22 +618,22 @@ export function BookingForm({
         notes: notes.trim() || undefined,
       });
 
-      toast.success('Pengajuan booking berhasil dikirim!', {
+      toast.success("Pengajuan booking berhasil dikirim!", {
         description:
-          'Notifikasi & Magic Link persetujuan telah diteruskan ke Admin GA.',
+          "Notifikasi & Magic Link persetujuan telah diteruskan ke Admin GA.",
       });
 
       setReturnDate(selectedDate);
-      setDestination('');
-      setPurpose('');
-      setNotes('');
-      setSelectedOtherDriverId('');
-      setEmployeeSearch('');
-      setDriverMode('SELF');
+      setDestination("");
+      setPurpose("");
+      setNotes("");
+      setSelectedOtherDriverId("");
+      setEmployeeSearch("");
+      setDriverMode("SELF");
       onSuccess();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : 'Gagal mengirim pengajuan booking'
+        err instanceof Error ? err.message : "Gagal mengirim pengajuan booking",
       );
     }
   };
@@ -539,8 +666,8 @@ export function BookingForm({
               <AlertCircle className="h-4 w-4" />
               <AlertTitle>Jadwal Bentrok</AlertTitle>
               <AlertDescription>
-                Jam yang dipilih bertabrakan dengan jadwal{' '}
-                <strong>{conflict.title}</strong>. Klik salah satu pill{' '}
+                Jam yang dipilih bertabrakan dengan jadwal{" "}
+                <strong>{conflict.title}</strong>. Klik salah satu pill{" "}
                 <strong>Slot Jam Kosong</strong> di kalender atas.
               </AlertDescription>
             </Alert>
@@ -560,7 +687,7 @@ export function BookingForm({
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                Jumlah penumpang ({passengerCount}) melebihi kapasitas{' '}
+                Jumlah penumpang ({passengerCount}) melebihi kapasitas{" "}
                 {selectedVehicle?.name} ({selectedVehicle?.capacity} kursi).
               </AlertDescription>
             </Alert>
@@ -574,7 +701,7 @@ export function BookingForm({
             </Label>
             <Input
               id="borrowerName"
-              value={borrowerName || 'Menggunakan akun login aktif'}
+              value={borrowerName || "Memuat akun login..."}
               readOnly
               className="bg-slate-50 font-medium text-slate-800"
             />
@@ -625,7 +752,10 @@ export function BookingForm({
           {/* Baris 2: Tujuan & Jumlah Penumpang */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="destination" className="flex items-center gap-1.5">
+              <Label
+                htmlFor="destination"
+                className="flex items-center gap-1.5"
+              >
                 <MapPin className="h-3.5 w-3.5 text-slate-400" />
                 Lokasi Tujuan
               </Label>
@@ -739,22 +869,22 @@ export function BookingForm({
                   <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                     <button
                       type="button"
-                      onClick={() => setDriverMode('SELF')}
+                      onClick={() => setDriverMode("SELF")}
                       className={`rounded-md px-3 py-1 font-semibold transition ${
-                        driverMode === 'SELF'
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                        driverMode === "SELF"
+                          ? "bg-indigo-600 text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
-                      Diri Sendiri{borrowerName ? ` (${borrowerName})` : ''}
+                      Diri Sendiri{borrowerName ? ` (${borrowerName})` : ""}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDriverMode('OTHER')}
+                      onClick={() => setDriverMode("OTHER")}
                       className={`rounded-md px-3 py-1 font-semibold transition ${
-                        driverMode === 'OTHER'
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                        driverMode === "OTHER"
+                          ? "bg-indigo-600 text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
                       Pengemudi Lain
@@ -762,7 +892,7 @@ export function BookingForm({
                   </div>
                 </div>
 
-                {driverMode === 'SELF' ? (
+                {driverMode === "SELF" ? (
                   <div className="space-y-1.5">
                     <Input
                       id="driverSelect"
@@ -774,9 +904,9 @@ export function BookingForm({
                     />
                     <p className="flex items-center gap-1.5 text-xs text-slate-500">
                       <Phone className="h-3.5 w-3.5 text-emerald-600" />
-                      No. WhatsApp:{' '}
+                      No. WhatsApp:{" "}
                       <strong className="text-slate-800">
-                        {borrowerPhone || 'Belum terdaftar'}
+                        {borrowerPhone || "Belum terdaftar"}
                       </strong>
                     </p>
                   </div>
@@ -797,7 +927,7 @@ export function BookingForm({
                       {employeeSearch && (
                         <button
                           type="button"
-                          onClick={() => setEmployeeSearch('')}
+                          onClick={() => setEmployeeSearch("")}
                           title="Hapus pencarian"
                           className="absolute top-2.5 right-2.5 text-slate-400 hover:text-slate-600"
                         >
@@ -817,9 +947,9 @@ export function BookingForm({
                     >
                       <option value="">
                         {isLoadingEmployees
-                          ? 'Memuat daftar pegawai...'
+                          ? "Memuat daftar pegawai..."
                           : filteredOtherEmployees.length === 0
-                            ? '-- Pegawai tidak ditemukan --'
+                            ? "-- Pegawai tidak ditemukan --"
                             : `-- Pilih Pegawai (${filteredOtherEmployees.length} tersedia) --`}
                       </option>
                       {filteredOtherEmployees.map((emp) => {
@@ -827,8 +957,8 @@ export function BookingForm({
                         return (
                           <option key={emp.id} value={emp.id}>
                             {emp.name}
-                            {divisi ? ` (${divisi})` : ''}
-                            {emp.phone ? ` — WA: ${emp.phone}` : ''}
+                            {divisi ? ` (${divisi})` : ""}
+                            {emp.phone ? ` — WA: ${emp.phone}` : ""}
                           </option>
                         );
                       })}
@@ -862,11 +992,11 @@ export function BookingForm({
           {/* Tombol Aksi Utama */}
           <div className="flex flex-col items-stretch justify-between gap-3 border-t pt-4 sm:flex-row sm:items-center">
             <p className="text-xs text-slate-500">
-              Unit terpilih:{' '}
+              Unit terpilih:{" "}
               <strong className="text-slate-800">
                 {selectedVehicle
                   ? `${selectedVehicle.name} (${selectedVehicle.plateNumber})`
-                  : 'Serahkan ke Admin GA'}
+                  : "Serahkan ke Admin GA"}
               </strong>
             </p>
 

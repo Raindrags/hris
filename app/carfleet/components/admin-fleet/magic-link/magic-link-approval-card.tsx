@@ -17,8 +17,8 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
-import { useMagicLinkApproval } from "@/hooks/use-magic-link-approval";
-import { MagicLinkBookingStatus } from "@/types/magic-link";
+import { useMagicLinkApproval } from "@/app/carfleet/hooks/use-magic-link-approval";
+import { MagicLinkBookingStatus } from "@/app/carfleet/types/magic-link";
 
 interface MagicLinkApprovalCardProps {
   token: string;
@@ -179,8 +179,7 @@ export function MagicLinkApprovalCard({ token }: MagicLinkApprovalCardProps) {
 
   if (!booking) return null;
 
-  const statusMeta =
-    STATUS_STYLES[booking.status] ?? STATUS_STYLES.PENDING;
+  const statusMeta = STATUS_STYLES[booking.status] ?? STATUS_STYLES.PENDING;
   const requesterName =
     booking.picName || booking.user?.name || "Karyawan Pemohon";
   const requesterDivision = booking.user?.divisi?.name;
@@ -298,9 +297,7 @@ export function MagicLinkApprovalCard({ token }: MagicLinkApprovalCardProps) {
             <div className="flex items-start gap-2.5">
               <Car className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
               <div>
-                <div className="text-[11px] text-slate-400">
-                  Armada Diminta
-                </div>
+                <div className="text-[11px] text-slate-400">Armada Diminta</div>
                 <div className="font-bold text-slate-900">
                   {booking.vehicle
                     ? `${booking.vehicle.name} (${booking.vehicle.plateNumber})`
