@@ -22,6 +22,8 @@ import type {
   JoinRidesharePayload,
   RideshareTrip,
 } from '@/app/carfleet/types/fleet';
+import { useFleetEvent, useFleetRealtime } from '@/app/carfleet/components/carfleet/FleetRealtimeProvider';
+
 
 function getOccupiedSeats(trip: RideshareTrip) {
   const joinedSeats = trip.passengers.reduce((sum, p) => sum + p.seats, 0);
@@ -54,9 +56,33 @@ function formatSchedule(startIso: string, endIso: string) {
   return { dateText, timeRange: `${startTime} - ${endTime} WIB` };
 }
 
+function getClientAuthHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const directUserId =
+      window.localStorage.getItem('userId') ||
+      window.localStorage.getItem('carfleet_user_id');
+    if (directUserId) return { 'x-user-id': directUserId };
+
+    const rawUser =
+      window.localStorage.getItem('carfleet_user') ||
+      window.localStorage.getItem('user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.id) return { 'x-user-id': String(parsed.id) };
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia
+  }
+  return {};
+}
+
 export default function RideshareBoardPage() {
+  const { connectionStatus } = useFleetRealtime();
+
   const [trips, setTrips] = useState<RideshareTrip[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<'BOARD' | 'MY_RIDES'>('BOARD');
@@ -69,12 +95,22 @@ export default function RideshareBoardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [leavingId, setLeavingId] = useState<string | null>(null);
 
-  const fetchTrips = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
+  const fetchTrips = useCallback(async (silent = false) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setErrorMessage(null);
+    }
 
     try {
-      const res = await fetch('/api/fleet/rideshare', {
+      const authHeaders = getClientAuthHeaders();
+      const query = authHeaders['x-user-id']
+        ? `?userId=${encodeURIComponent(authHeaders['x-user-id'])}`
+        : '';
+
+      const res = await fetch(`/api/fleet/rideshare${query}`, {
+        headers: authHeaders,
         cache: 'no-store',
       });
       const json: RideshareTrip[] | FleetApiResponse<RideshareTrip[]> =
@@ -94,21 +130,62 @@ export default function RideshareBoardPage() {
           ? json.data
           : [];
       setTrips(items);
+      setErrorMessage(null);
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Terjadi kesalahan saat menghubungi server.';
-      setErrorMessage(msg);
-      setTrips([]);
+      if (!silent) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Terjadi kesalahan saat menghubungi server.';
+        setErrorMessage(msg);
+        setTrips([]);
+      }
     } finally {
-      setLoading(false);
+      if (silent) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetchTrips();
+    fetchTrips(false);
   }, [fetchTrips]);
+
+  // Pembaruan real-time saat ada penumpang join/leave atau perjalanan dibuka/ditutup
+  useFleetEvent('rideshare', () => {
+    fetchTrips(true);
+  });
+
+  // Pembaruan real-time jika status booking utama berubah (disetujui/dibatalkan/selesai)
+  useFleetEvent('booking', () => {
+    fetchTrips(true);
+  });
+
+  // Sinkronkan sisa kursi jika modal Ajukan Menumpang sedang terbuka saat update real-time masuk
+  useEffect(() => {
+    if (!joinTarget) return;
+
+    const latestTrip = trips.find((t) => t.id === joinTarget.id);
+    if (!latestTrip) {
+      setJoinTarget(null);
+      toast.warning('Perjalanan rideshare ini sudah ditutup atau dibatalkan.');
+      return;
+    }
+
+    const latestAvailable = getAvailableSeats(latestTrip);
+    if (latestAvailable <= 0) {
+      setJoinTarget(null);
+      toast.warning('Kursi pada perjalanan rideshare ini baru saja penuh.');
+      return;
+    }
+
+    if (latestTrip !== joinTarget) {
+      setJoinTarget(latestTrip);
+      setRequestedSeats((prev) => Math.min(prev, latestAvailable));
+    }
+  }, [trips, joinTarget]);
 
   const myJoinedCount = useMemo(
     () => trips.filter((t) => t.joinedByMe).length,
@@ -157,7 +234,9 @@ export default function RideshareBoardPage() {
       return;
     }
 
-    const payload: JoinRidesharePayload = {
+    const authHeaders = getClientAuthHeaders();
+    const payload: JoinRidesharePayload & { userId?: string } = {
+      ...(authHeaders['x-user-id'] ? { userId: authHeaders['x-user-id'] } : {}),
       seats: requestedSeats,
       pickupNote: pickupNote.trim() || undefined,
     };
@@ -166,7 +245,10 @@ export default function RideshareBoardPage() {
     try {
       const res = await fetch(`/api/fleet/rideshare/${joinTarget.id}/join`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
         body: JSON.stringify(payload),
       });
 
@@ -184,7 +266,7 @@ export default function RideshareBoardPage() {
         `Berhasil bergabung rideshare ke ${joinTarget.destination}.`
       );
       setJoinTarget(null);
-      await fetchTrips();
+      await fetchTrips(true);
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -200,8 +282,14 @@ export default function RideshareBoardPage() {
     setLeavingId(trip.id);
 
     try {
-      const res = await fetch(`/api/fleet/rideshare/${trip.id}/join`, {
+      const authHeaders = getClientAuthHeaders();
+      const query = authHeaders['x-user-id']
+        ? `?userId=${encodeURIComponent(authHeaders['x-user-id'])}`
+        : '';
+
+      const res = await fetch(`/api/fleet/rideshare/${trip.id}/join${query}`, {
         method: 'DELETE',
+        headers: authHeaders,
       });
 
       const json: FleetApiResponse<unknown> = await res
@@ -215,7 +303,7 @@ export default function RideshareBoardPage() {
       }
 
       toast.success(`Tumpangan pada ${trip.bookingCode} dibatalkan.`);
-      await fetchTrips();
+      await fetchTrips(true);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : 'Gagal membatalkan tumpangan.'
@@ -230,9 +318,21 @@ export default function RideshareBoardPage() {
       <div className="rounded-2xl border border-blue-200/80 bg-gradient-to-r from-blue-50 via-white to-indigo-50/70 p-5 shadow-sm">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-              <Sparkles className="h-3.5 w-3.5" />
-              Berbagi Armada Dinas
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                <Sparkles className="h-3.5 w-3.5" />
+                Berbagi Armada Dinas
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    connectionStatus === 'connected'
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-400 animate-pulse'
+                  }`}
+                />
+                {connectionStatus === 'connected' ? 'Live' : 'Sinkronisasi'}
+              </span>
             </div>
             <h2 className="mt-2 text-lg font-semibold text-slate-900">
               Bursa Rideshare
@@ -243,29 +343,43 @@ export default function RideshareBoardPage() {
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setViewMode('BOARD')}
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
-                viewMode === 'BOARD'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={() => fetchTrips(true)}
+              disabled={refreshing}
+              title="Segarkan daftar rideshare"
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
             >
-              Bursa Tersedia ({trips.length})
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing ? 'animate-spin text-blue-600' : ''}`}
+              />
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('MY_RIDES')}
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
-                viewMode === 'MY_RIDES'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tumpangan Saya ({myJoinedCount})
-            </button>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setViewMode('BOARD')}
+                className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+                  viewMode === 'BOARD'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Bursa Tersedia ({trips.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('MY_RIDES')}
+                className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+                  viewMode === 'MY_RIDES'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tumpangan Saya ({myJoinedCount})
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -313,7 +427,7 @@ export default function RideshareBoardPage() {
           <p className="mt-1 max-w-md text-xs text-rose-700">{errorMessage}</p>
           <button
             type="button"
-            onClick={fetchTrips}
+            onClick={() => fetchTrips(false)}
             className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />

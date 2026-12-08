@@ -20,10 +20,10 @@ import type {
   FleetUser,
   KeyHandoverLog,
   MaintenanceLog,
-  NotificationItem,
   RoutineSchedule,
   Vehicle,
 } from "@/app/carfleet/types/admin-fleet";
+
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -42,6 +42,11 @@ import { RoutinesTab } from "./RoutinesTab";
 import { ReportsTab } from "./ReportsTab";
 import { BookingDetailDrawer } from "./BookingDetailDrawer";
 import { formatDateTime, isBookingOverdue } from "./FleetBadges";
+import {
+  useFleetEvent,
+  useFleetRealtime,
+  type FleetNotificationItem,
+} from "../carfleet/FleetRealtimeProvider";
 
 export type AdminTabKey =
   | "dashboard"
@@ -52,10 +57,20 @@ export type AdminTabKey =
   | "reports";
 
 export function AdminFleetShell() {
+  const {
+    connectionStatus,
+    notifications,
+    unreadCount,
+    refreshNotifications,
+    markAsRead,
+    markAllAsRead,
+  } = useFleetRealtime();
+
   const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [clockTick, setClockTick] = useState<number>(() => Date.now());
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -63,85 +78,119 @@ export function AdminFleetShell() {
   const [keyLogs, setKeyLogs] = useState<KeyHandoverLog[]>([]);
   const [maintenances, setMaintenances] = useState<MaintenanceLog[]>([]);
   const [routines, setRoutines] = useState<RoutineSchedule[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
 
-  const fetchAllData = useCallback(async (isSilent = false) => {
-    if (isSilent) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
+  const fetchAllData = useCallback(
+    async (isSilent = false) => {
+      if (isSilent) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
 
-    try {
-      const [
-        vehiclesRes,
-        bookingsRes,
-        driversRes,
-        keyLogsRes,
-        maintenancesRes,
-        routinesRes,
-        notificationsRes,
-      ] = await Promise.allSettled([
-        fleetApi.getVehicles(),
-        fleetApi.getBookings(),
-        fleetApi.getDrivers(),
-        fleetApi.getKeyLogs(),
-        fleetApi.getMaintenances(),
-        fleetApi.getRoutines(),
-        fleetApi.getNotifications(),
-      ]);
+      try {
+        const [
+          vehiclesRes,
+          bookingsRes,
+          driversRes,
+          keyLogsRes,
+          maintenancesRes,
+          routinesRes,
+        ] = await Promise.allSettled([
+          fleetApi.getVehicles(),
+          fleetApi.getBookings(),
+          fleetApi.getDrivers(),
+          fleetApi.getKeyLogs(),
+          fleetApi.getMaintenances(),
+          fleetApi.getRoutines(),
+        ]);
 
-if (vehiclesRes.status === "fulfilled" && Array.isArray(vehiclesRes.value)) {
-  setVehicles(vehiclesRes.value);
-}
-if (bookingsRes.status === "fulfilled" && Array.isArray(bookingsRes.value)) {
-  setBookings(bookingsRes.value);
-}
-if (driversRes.status === "fulfilled" && Array.isArray(driversRes.value)) {
-  setDrivers(driversRes.value);
-}
-if (keyLogsRes.status === "fulfilled" && Array.isArray(keyLogsRes.value)) {
-  setKeyLogs(keyLogsRes.value);
-}
-if (maintenancesRes.status === "fulfilled" && Array.isArray(maintenancesRes.value)) {
-  setMaintenances(maintenancesRes.value);
-}
-if (routinesRes.status === "fulfilled" && Array.isArray(routinesRes.value)) {
-  setRoutines(routinesRes.value);
-}
-if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.value)) {
-  setNotifications(notificationsRes.value);
-}
+        if (
+          vehiclesRes.status === "fulfilled" &&
+          Array.isArray(vehiclesRes.value)
+        ) {
+          setVehicles(vehiclesRes.value);
+        }
+        if (
+          bookingsRes.status === "fulfilled" &&
+          Array.isArray(bookingsRes.value)
+        ) {
+          setBookings(bookingsRes.value);
+        }
+        if (
+          driversRes.status === "fulfilled" &&
+          Array.isArray(driversRes.value)
+        ) {
+          setDrivers(driversRes.value);
+        }
+        if (
+          keyLogsRes.status === "fulfilled" &&
+          Array.isArray(keyLogsRes.value)
+        ) {
+          setKeyLogs(keyLogsRes.value);
+        }
+        if (
+          maintenancesRes.status === "fulfilled" &&
+          Array.isArray(maintenancesRes.value)
+        ) {
+          setMaintenances(maintenancesRes.value);
+        }
+        if (
+          routinesRes.status === "fulfilled" &&
+          Array.isArray(routinesRes.value)
+        ) {
+          setRoutines(routinesRes.value);
+        }
 
-      // Tampilkan banner error hanya jika endpoint utama yang sudah aktif gagal dimuat
-      const criticalFailure = [
-        vehiclesRes,
-        maintenancesRes,
-        routinesRes,
-      ].find((res) => res.status === "rejected");
+        // Tampilkan banner error hanya jika endpoint utama yang sudah aktif gagal dimuat
+        const criticalFailure = [
+          vehiclesRes,
+          maintenancesRes,
+          routinesRes,
+        ].find((res) => res.status === "rejected");
 
-      if (criticalFailure && criticalFailure.status === "rejected") {
-        const msg =
-          criticalFailure.reason instanceof Error
-            ? criticalFailure.reason.message
-            : "Gagal memuat data armada.";
-        setError(msg);
-        toast.error(msg);
+        if (criticalFailure && criticalFailure.status === "rejected") {
+          const msg =
+            criticalFailure.reason instanceof Error
+              ? criticalFailure.reason.message
+              : "Gagal memuat data armada.";
+          setError(msg);
+          if (!isSilent) {
+            toast.error(msg);
+          }
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     fetchAllData(false);
   }, [fetchAllData]);
 
-  const unreadNotifs = useMemo(
-    () => notifications.filter((n) => !n.isRead).length,
-    [notifications],
-  );
+  // Sinkronisasi real-time SSE saat ada perubahan status booking, serah kunci, atau perjalanan
+  useFleetEvent("booking", () => {
+    fetchAllData(true);
+  });
+
+  // Sinkronisasi real-time SSE saat ada perubahan kuota / penumpang rideshare
+  useFleetEvent("rideshare", () => {
+    fetchAllData(true);
+  });
+
+  // Perbarui evaluasi status overdue secara berkala setiap 30 detik
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setClockTick(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleManualRefresh = async () => {
+    await Promise.all([fetchAllData(true), refreshNotifications()]);
+  };
 
   const pendingBookingsCount = useMemo(
     () => bookings.filter((b) => b.status === "PENDING").length,
@@ -149,8 +198,9 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
   );
 
   const overdueBookingsCount = useMemo(
-    () => bookings.filter(isBookingOverdue).length,
-    [bookings],
+    () => bookings.filter((b) => isBookingOverdue(b)).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bookings, clockTick],
   );
 
   const keysOutCount = useMemo(
@@ -158,13 +208,10 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
     [keyLogs],
   );
 
-  const handleMarkRead = async (notif: NotificationItem) => {
+  const handleMarkRead = async (notif: FleetNotificationItem) => {
     try {
       if (!notif.isRead) {
-        await fleetApi.markNotificationRead(notif.id);
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)),
-        );
+        await markAsRead(notif.id);
       }
       if (notif.bookingId) {
         setDrawerBookingId(notif.bookingId);
@@ -178,8 +225,7 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
 
   const handleMarkAllRead = async () => {
     try {
-      await fleetApi.markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      await markAllAsRead();
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Gagal menandai semua notifikasi.",
@@ -230,13 +276,30 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
               <CarFront className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-extrabold tracking-tight text-slate-900">
                   HRIS Fleet — Admin GA
                 </h1>
                 <Badge className="bg-indigo-50 text-indigo-700 hover:bg-indigo-50 border border-indigo-200 text-[10px] font-bold">
                   <ShieldCheck className="mr-1 h-3 w-3" /> General Affairs
                 </Badge>
+                <span
+                  title={
+                    connectionStatus === "connected"
+                      ? "Sinkronisasi real-time aktif"
+                      : "Menghubungkan ke server real-time..."
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      connectionStatus === "connected"
+                        ? "bg-emerald-500"
+                        : "bg-amber-400 animate-pulse"
+                    }`}
+                  />
+                  {connectionStatus === "connected" ? "Live" : "Sinkronisasi"}
+                </span>
               </div>
               <p className="text-xs text-slate-500">
                 Pusat kendali peminjaman kendaraan, kunci, perawatan armada
@@ -249,7 +312,7 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
             <Button
               variant="outline"
               size="sm"
-              onClick={() => fetchAllData(true)}
+              onClick={handleManualRefresh}
               disabled={refreshing}
               className="rounded-xl text-xs"
             >
@@ -259,7 +322,7 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
               Muat Ulang
             </Button>
 
-            {/* Popover Notifikasi (Tanpa nested <Button> agar valid HTML) */}
+            {/* Popover Notifikasi Real-time */}
             <Popover>
               <PopoverTrigger
                 className={cn(
@@ -268,9 +331,16 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
                 )}
               >
                 <Bell className="h-4 w-4" />
-                {unreadNotifs > 0 && (
+                <span
+                  className={`absolute bottom-1.5 right-1.5 h-1.5 w-1.5 rounded-full ${
+                    connectionStatus === "connected"
+                      ? "bg-emerald-500"
+                      : "bg-amber-400 animate-pulse"
+                  }`}
+                />
+                {unreadCount > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
-                    {unreadNotifs}
+                    {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
               </PopoverTrigger>
@@ -279,10 +349,17 @@ if (notificationsRes.status === "fulfilled" && Array.isArray(notificationsRes.va
                 className="w-80 p-0 sm:w-96 rounded-2xl overflow-hidden"
               >
                 <div className="flex items-center justify-between border-b bg-slate-50 px-4 py-3">
-                  <span className="text-xs font-bold text-slate-900">
-                    Notifikasi ({unreadNotifs} belum dibaca)
-                  </span>
-                  {unreadNotifs > 0 && (
+                  <div>
+                    <span className="block text-xs font-bold text-slate-900">
+                      Notifikasi ({unreadCount} belum dibaca)
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      {connectionStatus === "connected"
+                        ? "Pembaruan otomatis real-time aktif"
+                        : "Menyambungkan ulang aliran notifikasi..."}
+                    </span>
+                  </div>
+                  {unreadCount > 0 && (
                     <button
                       type="button"
                       onClick={handleMarkAllRead}

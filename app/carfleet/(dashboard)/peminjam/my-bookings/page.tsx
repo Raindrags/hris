@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { FleetApiResponse, FleetBooking } from '@/app/carfleet/types/fleet';
+import { useFleetEvent, useFleetRealtime } from '@/app/carfleet/components/carfleet/FleetRealtimeProvider';
+
 
 interface StatusMeta {
   label: string;
@@ -136,6 +138,27 @@ const FALLBACK_STATUS_META: StatusMeta = {
   label: 'Status Tidak Dikenal',
   badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
 };
+
+function getClientAuthHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const directUserId =
+      window.localStorage.getItem('userId') ||
+      window.localStorage.getItem('carfleet_user_id');
+    if (directUserId) return { 'x-user-id': directUserId };
+
+    const rawUser =
+      window.localStorage.getItem('carfleet_user') ||
+      window.localStorage.getItem('user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.id) return { 'x-user-id': String(parsed.id) };
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia
+  }
+  return {};
+}
 
 function normalizeStatus(status?: string | null): string {
   return String(status ?? '')
@@ -326,8 +349,11 @@ function normalizeBooking(raw: FleetBooking, nowMs: number): NormalizedBooking {
 }
 
 export default function MyBookingsPage() {
+  const { connectionStatus } = useFleetRealtime();
+
   const [rawBookings, setRawBookings] = useState<FleetBooking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -350,12 +376,22 @@ export default function MyBookingsPage() {
   const [extendError, setExtendError] = useState<string | null>(null);
   const [submittingExtend, setSubmittingExtend] = useState(false);
 
-  const fetchBookings = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
+  const fetchBookings = useCallback(async (silent = false) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setErrorMessage(null);
+    }
 
     try {
-      const res = await fetch('/api/fleet/bookings?mine=true', {
+      const authHeaders = getClientAuthHeaders();
+      const userIdParam = authHeaders['x-user-id']
+        ? `&userId=${encodeURIComponent(authHeaders['x-user-id'])}`
+        : '';
+
+      const res = await fetch(`/api/fleet/bookings?mine=true${userIdParam}`, {
+        headers: authHeaders,
         cache: 'no-store',
       });
       const json: FleetBooking[] | FleetApiResponse<FleetBooking[]> =
@@ -375,23 +411,41 @@ export default function MyBookingsPage() {
           ? json.data
           : [];
       setRawBookings(items);
+      setNowMs(Date.now());
+      setErrorMessage(null);
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Terjadi kesalahan saat menghubungi server.';
-      setErrorMessage(msg);
-      setRawBookings([]);
+      if (!silent) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Terjadi kesalahan saat menghubungi server.';
+        setErrorMessage(msg);
+        setRawBookings([]);
+      }
     } finally {
-      setLoading(false);
+      if (silent) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetchBookings();
+    fetchBookings(false);
   }, [fetchBookings]);
 
-  // Perbarui hitungan keterlambatan secara real-time setiap 30 detik
+  // Real-time update saat Admin GA / Driver memproses booking (approve, reject, serah kunci, selesai, extend)
+  useFleetEvent('booking', () => {
+    fetchBookings(true);
+  });
+
+  // Real-time update saat rekan kerja bergabung/membatalkan tumpangan rideshare pada booking user
+  useFleetEvent('rideshare', () => {
+    fetchBookings(true);
+  });
+
+  // Perbarui hitungan keterlambatan secara berkala setiap 30 detik
   useEffect(() => {
     const timer = setInterval(() => {
       setNowMs(Date.now());
@@ -403,6 +457,29 @@ export default function MyBookingsPage() {
     () => rawBookings.map((item) => normalizeBooking(item, nowMs)),
     [rawBookings, nowMs]
   );
+
+  // Tutup modal aksi jika status booking berubah secara real-time dan tidak lagi memenuhi syarat
+  useEffect(() => {
+    if (cancelTarget) {
+      const latest = bookings.find((b) => b.id === cancelTarget.id);
+      const stillCancellable =
+        latest &&
+        (PENDING_STATUSES.includes(latest.status) ||
+          APPROVED_STATUSES.includes(latest.status));
+      if (!stillCancellable) {
+        setCancelTarget(null);
+      }
+    }
+
+    if (extendTarget) {
+      const latest = bookings.find((b) => b.id === extendTarget.id);
+      const stillExtendable =
+        latest && ACTIVE_EXTENDABLE_STATUSES.includes(latest.status);
+      if (!stillExtendable) {
+        setExtendTarget(null);
+      }
+    }
+  }, [bookings, cancelTarget, extendTarget]);
 
   const overdueBookings = useMemo(
     () => bookings.filter((b) => b.isOverdue),
@@ -471,9 +548,13 @@ export default function MyBookingsPage() {
     setSubmittingId(item.id);
 
     try {
+      const authHeaders = getClientAuthHeaders();
       const res = await fetch(`/api/fleet/bookings/${item.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
         body: JSON.stringify({
           allowRideshare: nextValue,
           allowRideShare: nextValue,
@@ -495,7 +576,7 @@ export default function MyBookingsPage() {
           ? 'Perjalanan dibuka di Bursa Rideshare.'
           : 'Perjalanan ditutup dari Bursa Rideshare.'
       );
-      await fetchBookings();
+      await fetchBookings(true);
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -512,8 +593,10 @@ export default function MyBookingsPage() {
     setSubmittingId(cancelTarget.id);
 
     try {
+      const authHeaders = getClientAuthHeaders();
       const res = await fetch(`/api/fleet/bookings/${cancelTarget.id}/cancel`, {
         method: 'PATCH',
+        headers: authHeaders,
       });
 
       const json: FleetApiResponse<FleetBooking> = await res
@@ -533,7 +616,7 @@ export default function MyBookingsPage() {
       if (selectedBookingId === cancelTarget.id) {
         setSelectedBookingId(null);
       }
-      await fetchBookings();
+      await fetchBookings(true);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : 'Gagal membatalkan pengajuan.'
@@ -613,9 +696,13 @@ export default function MyBookingsPage() {
     setExtendError(null);
 
     try {
+      const authHeaders = getClientAuthHeaders();
       const res = await fetch(`/api/fleet/bookings/${extendTarget.id}/extend`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
         body: JSON.stringify({
           newEndAt: parsedDate.toISOString(),
           reason: extendReason.trim(),
@@ -639,7 +726,7 @@ export default function MyBookingsPage() {
         `Durasi peminjaman ${extendTarget.bookingCode} berhasil diperpanjang.`
       );
       setExtendTarget(null);
-      await fetchBookings();
+      await fetchBookings(true);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -660,20 +747,48 @@ export default function MyBookingsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">Booking Saya</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Booking Saya
+            </h2>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  connectionStatus === 'connected'
+                    ? 'bg-emerald-500'
+                    : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              {connectionStatus === 'connected' ? 'Live' : 'Menghubungkan'}
+            </span>
+          </div>
           <p className="mt-0.5 text-sm text-slate-500">
             Pantau status persetujuan Admin GA, detail unit kendaraan, dan
             pengaturan rideshare perjalanan Anda.
           </p>
         </div>
 
-        <Link
-          href="/carfleet/peminjam"
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700"
-        >
-          <Plus className="h-4 w-4" />
-          Buat Booking Baru
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fetchBookings(true)}
+            disabled={refreshing}
+            title="Segarkan daftar booking"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${refreshing ? 'animate-spin text-blue-600' : ''}`}
+            />
+          </button>
+
+          <Link
+            href="/carfleet/peminjam"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            Buat Booking Baru
+          </Link>
+        </div>
       </div>
 
       {/* Banner Peringatan Overdue (Sinkron dengan Admin GA & Driver) */}
@@ -841,7 +956,7 @@ export default function MyBookingsPage() {
           <p className="mt-1 max-w-md text-xs text-rose-700">{errorMessage}</p>
           <button
             type="button"
-            onClick={fetchBookings}
+            onClick={() => fetchBookings(false)}
             className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
