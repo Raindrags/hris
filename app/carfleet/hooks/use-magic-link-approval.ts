@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  MagicLinkActionResponse,
   MagicLinkBookingDetail,
   MagicLinkDecision,
   MagicLinkDecisionPayload,
   MagicLinkDriverOption,
   MagicLinkVehicleOption,
   MagicLinkVerifyResponse,
-} from "@/types/magic-link";
+} from "@/app/carfleet/types/magic-link";
 
 interface UseMagicLinkApprovalReturn {
   booking: MagicLinkBookingDetail | null;
@@ -198,7 +199,7 @@ export function useMagicLinkApproval(token: string): UseMagicLinkApprovalReturn 
           }
         );
 
-        const result = await response.json();
+        const result: MagicLinkActionResponse = await response.json();
 
         if (!response.ok || !result.success) {
           setValidationError(
