@@ -29,8 +29,12 @@ import {
   RejectBookingDialog,
   ReturnVehicleDialog,
 } from "./AdminFleetModals";
-import { Booking, BookingStatus, FleetUser, Vehicle } from "../../types/admin-fleet";
-
+import {
+  Booking,
+  BookingStatus,
+  FleetUser,
+  Vehicle,
+} from "../../types/admin-fleet";
 
 const STATUS_FILTERS: Array<{ value: "ALL" | BookingStatus; label: string }> = [
   { value: "ALL", label: "Semua" },
@@ -70,12 +74,18 @@ export function BookingsTab({
   const [returnTarget, setReturnTarget] = useState<Booking | null>(null);
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
 
+  const safeBookings = useMemo(
+    () => (Array.isArray(bookings) ? bookings : []),
+    [bookings],
+  );
+
   const filtered = useMemo(() => {
-    return bookings.filter((b) => {
+    return safeBookings.filter((b) => {
       if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
-        const vehicle = b.vehicle || vehicles.find((v) => v.id === b.vehicleId);
+        const vehicle =
+          b.vehicle || vehicles.find((v) => v.id === b.vehicleId);
         const hay = [
           b.id,
           b.destination,
@@ -92,10 +102,10 @@ export function BookingsTab({
       }
       return true;
     });
-  }, [bookings, statusFilter, search, vehicles]);
+  }, [safeBookings, statusFilter, search, vehicles]);
 
   const handleCopyMagicLink = (token: string) => {
-    const url = `${window.location.origin}/fleet/magic-approve/${token}`;
+    const url = `${window.location.origin}/carfleet/booking-approval/${token}`;
     navigator.clipboard.writeText(url);
     toast.success("Magic Link persetujuan disalin ke clipboard.");
   };
@@ -110,8 +120,8 @@ export function BookingsTab({
               const active = statusFilter === f.value;
               const count =
                 f.value === "ALL"
-                  ? bookings.length
-                  : bookings.filter((b) => b.status === f.value).length;
+                  ? safeBookings.length
+                  : safeBookings.filter((b) => b.status === f.value).length;
               return (
                 <button
                   key={f.value}
@@ -160,7 +170,7 @@ export function BookingsTab({
                     : "border-slate-200"
                 }`}
               >
-                <div className="p-4 sm:p-5 space-y-3">
+                <div className="space-y-3 p-4 sm:p-5">
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">

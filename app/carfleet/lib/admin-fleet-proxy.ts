@@ -3,6 +3,38 @@ import { NextRequest, NextResponse } from "next/server";
 
 const BACKEND_BASE_URL = process.env.BACKEND_API_URL;
 
+// Endpoint yang berada di bawah @Controller('fleet') pada BookingsController
+const FLEET_CONTROLLER_PREFIXES = new Set([
+  "bookings",
+  "key-logs",
+  "notifications",
+  "reports",
+]);
+
+function resolveBackendSegments(pathSegments: string[]): string[] {
+  if (pathSegments.length === 0) return pathSegments;
+  const firstSegment = pathSegments[0].toLowerCase();
+
+  if (firstSegment === "fleet") {
+    return pathSegments;
+  }
+
+  // Endpoint availability kendaraan berada di BookingsController (@Controller('fleet'))
+  if (
+    firstSegment === "vehicles" &&
+    pathSegments.length >= 3 &&
+    pathSegments[2]?.toLowerCase() === "availability"
+  ) {
+    return ["fleet", ...pathSegments];
+  }
+
+  if (FLEET_CONTROLLER_PREFIXES.has(firstSegment)) {
+    return ["fleet", ...pathSegments];
+  }
+
+  return pathSegments;
+}
+
 export async function forwardToFleetBackend(
   req: NextRequest,
   pathSegments: string[],
@@ -18,18 +50,19 @@ export async function forwardToFleetBackend(
     );
   }
 
-  const sanitizedPath = pathSegments
+  const resolvedSegments = resolveBackendSegments(pathSegments);
+  const sanitizedPath = resolvedSegments
     .map((seg) => encodeURIComponent(seg))
     .join("/");
 
-  const search = req.nextUrl.search; // termasuk '?...'
+  const search = req.nextUrl.search;
   const targetUrl = `${BACKEND_BASE_URL.replace(/\/+$/, "")}/${sanitizedPath}${search}`;
 
-  // Log detail URL sebelum request dikirim ke backend NestJS
   console.log("[Fleet Proxy Request]", {
     method: req.method,
     backendBaseUrl: BACKEND_BASE_URL,
     pathSegments,
+    resolvedSegments,
     targetUrl,
   });
 
@@ -60,7 +93,6 @@ export async function forwardToFleetBackend(
     forwardHeaders.set("Cookie", incomingCookie);
   }
 
-  // Forward metadata client jika diperlukan audit log backend
   const forwardedFor = req.headers.get("x-forwarded-for");
   if (forwardedFor) {
     forwardHeaders.set("X-Forwarded-For", forwardedFor);
