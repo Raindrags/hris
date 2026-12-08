@@ -1,15 +1,15 @@
-// src/components/carfleet/FleetPushToggle.tsx
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { BellOff, BellRing, Loader2, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
-  const outputArray = new Uint8Array(rawData.length);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
   for (let i = 0; i < rawData.length; ++i) {
     outputArray[i] = rawData.charCodeAt(i);
   }
@@ -95,7 +95,7 @@ export function FleetPushToggle({ userId: propUserId }: FleetPushToggleProps) {
 
       let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
       if (!publicKey) {
-        const keyRes = await fetch('/api/fleet/push/vapid-public-key');
+        const keyRes = await fetch('/api/carfleet/fleet/push/vapid-public-key');
         const keyJson = await keyRes.json();
         publicKey = keyJson?.publicKey;
       }
@@ -111,7 +111,7 @@ export function FleetPushToggle({ userId: propUserId }: FleetPushToggleProps) {
       });
 
       const subJson = subscription.toJSON();
-      const res = await fetch('/api/fleet/push/subscribe', {
+      const res = await fetch('/api/carfleet/fleet/push/subscribe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -149,7 +149,7 @@ export function FleetPushToggle({ userId: propUserId }: FleetPushToggleProps) {
       const registration = await navigator.serviceWorker.ready;
       const existingSub = await registration.pushManager.getSubscription();
       if (existingSub) {
-        await fetch('/api/fleet/push/unsubscribe', {
+        await fetch('/api/carfleet/fleet/push/unsubscribe', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ endpoint: existingSub.endpoint }),
@@ -173,7 +173,7 @@ export function FleetPushToggle({ userId: propUserId }: FleetPushToggleProps) {
 
     setTesting(true);
     try {
-      const res = await fetch('/api/fleet/push/test', {
+      const res = await fetch('/api/carfleet/fleet/push/test', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
