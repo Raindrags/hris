@@ -53,6 +53,38 @@ export interface EmployeeReport {
   };
 }
 
+interface NonaktifSpan {
+  startIdx: number;
+  endIdx: number;
+}
+
+const isNonaktifLog = (log?: AttendanceLog | null): boolean =>
+  Boolean(log && (log.isNonaktif || log.status === "NONAKTIF"));
+
+const buildNonaktifSpans = (
+  logs: AttendanceLog[],
+): Map<number, NonaktifSpan> => {
+  const spanMap = new Map<number, NonaktifSpan>();
+  let i = 0;
+
+  while (i < logs.length) {
+    if (isNonaktifLog(logs[i])) {
+      const startIdx = i;
+      while (i + 1 < logs.length && isNonaktifLog(logs[i + 1])) {
+        i++;
+      }
+      const endIdx = i;
+      const span: NonaktifSpan = { startIdx, endIdx };
+      for (let k = startIdx; k <= endIdx; k++) {
+        spanMap.set(k, span);
+      }
+    }
+    i++;
+  }
+
+  return spanMap;
+};
+
 const getStatusStyle = (
   leaveType: string | null,
   leaveCategory?: string | null,
@@ -125,6 +157,41 @@ export const exportAttendanceToExcel = async (
       left: { style: "thin" },
       bottom: { style: "thin" },
       right: { style: "thin" },
+    };
+  };
+
+  const renderMergedNonaktifBlock = (
+    startRow: number,
+    endRow: number,
+    startCol: number,
+    endCol: number,
+  ) => {
+    for (let r = startRow; r <= endRow; r++) {
+      const targetRow = worksheet.getRow(r);
+      for (let c = startCol; c <= endCol; c++) {
+        const cell = targetRow.getCell(c);
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFE2E8F0" },
+        };
+        applyBorder(cell);
+      }
+    }
+
+    worksheet.mergeCells(startRow, startCol, endRow, endCol);
+
+    const masterCell = worksheet.getCell(startRow, startCol);
+    masterCell.value = "NONAKTIF";
+    masterCell.font = {
+      bold: true,
+      color: { argb: "FF334155" },
+      size: 10,
+      name: "Arial",
+    };
+    masterCell.alignment = {
+      horizontal: "center",
+      vertical: "middle",
     };
   };
 
@@ -268,6 +335,11 @@ export const exportAttendanceToExcel = async (
     const dates2 = emp2 ? emp2.logs.map((l) => l.date) : [];
     const uniqueDates = Array.from(new Set([...dates1, ...dates2])).sort();
 
+    const nonaktifSpans1 = buildNonaktifSpans(emp1.logs);
+    const nonaktifSpans2 = emp2
+      ? buildNonaktifSpans(emp2.logs)
+      : new Map<number, NonaktifSpan>();
+
     // Loop berdasarkan jumlah data terbanyak (merapatkan baris jika salah satu libur)
     const maxLogs = Math.max(emp1.logs.length, emp2 ? emp2.logs.length : 0);
 
@@ -278,154 +350,24 @@ export const exportAttendanceToExcel = async (
       row.height = 12.5;
 
       // === RENDER ORANG 1 ===
-      if (log1) {
-        // Ambil penomoran index asli supaya hitungan hari tidak kacau ketika dilompati
-        const dayNum = uniqueDates.indexOf(log1.date) + 1;
-        row.getCell(1).value = dayNum;
-        row.getCell(2).value = log1.date;
-
-        const targetCell = row.getCell(3);
-        const mergeRange = `C${currentRow}:F${currentRow}`;
-
-        if (log1.isNonaktif || log1.status === "NONAKTIF") {
-          targetCell.value = "NONAKTIF";
-          worksheet.mergeCells(mergeRange);
-          targetCell.font = {
-            bold: true,
-            color: { argb: "FF334155" },
-            size: 8,
-            name: "Arial",
-          };
-          targetCell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FFE2E8F0" },
-          };
-        } else if (log1.isHoliday && !log1.in && !log1.isSpecialWorkDay) {
-          targetCell.value = `LIBUR: ${log1.holidayName?.toUpperCase()}`;
-          worksheet.mergeCells(mergeRange);
-          targetCell.font = {
-            bold: true,
-            color: { argb: "FFFF0000" },
-            size: 8,
-            name: "Arial",
-          };
-          targetCell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FFFFE6E6" },
-          };
-        } else if (log1.leaveType && !log1.in) {
-          const style = getStatusStyle(log1.leaveType, log1.leaveCategory);
-          let leaveText = log1.leaveType;
-          if (log1.leaveCategory) leaveText += ` (${log1.leaveCategory})`;
-          targetCell.value = leaveText;
-          worksheet.mergeCells(mergeRange);
-          if (style) {
-            targetCell.font = {
-              bold: true,
-              color: { argb: style.textColor },
-              size: 8,
-              name: "Arial",
-            };
-            targetCell.fill = {
-              type: "pattern",
-              pattern: "solid",
-              fgColor: { argb: style.bgColor },
-            };
-          }
-        } else if (!log1.in && log1.status === "ALPHA") {
-          targetCell.value = "ALPA";
-          worksheet.mergeCells(mergeRange);
-          targetCell.font = {
-            bold: true,
-            color: { argb: "FFFF0000" },
-            size: 8,
-            name: "Arial",
-          };
-          targetCell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FFFFD9D9" },
-          };
-        } else if (!log1.in && log1.status === "DAY OFF") {
-          targetCell.value = translateDay(log1.dayName);
-          worksheet.mergeCells(mergeRange);
-          targetCell.font = { size: 8, name: "Arial" };
-        } else if (!log1.in && log1.isSpecialWorkDay) {
-          targetCell.value = "DINAS";
-          worksheet.mergeCells(mergeRange);
-          targetCell.font = {
-            bold: true,
-            color: { argb: "FFB45F06" },
-            size: 8,
-            name: "Arial",
-          };
-          targetCell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FFFFE5CC" },
-          };
-        } else {
-          row.getCell(3).value = log1.in ? log1.in.substring(0, 5) : "-";
-          row.getCell(4).value = log1.out ? log1.out.substring(0, 5) : "-";
-          row.getCell(5).value =
-            log1.isLateApproved && log1.lateDuration !== "-"
-              ? `izin - ${log1.lateDuration}`
-              : log1.lateDuration !== "-"
-                ? log1.lateDuration
-                : "-";
-          row.getCell(6).value =
-            log1.isEarlyApproved && log1.earlyLeaveDuration !== "-"
-              ? `izin - ${log1.earlyLeaveDuration}`
-              : log1.earlyLeaveDuration !== "-"
-                ? log1.earlyLeaveDuration
-                : "-";
-
-          if (log1.partialLeave) {
-            row.getCell(3).note =
-              `${log1.partialLeave.type}: ${log1.partialLeave.timeRange}`;
-          }
+      const span1 = nonaktifSpans1.get(d);
+      if (span1) {
+        if (d === span1.startIdx) {
+          const endRow = currentRow + (span1.endIdx - span1.startIdx);
+          renderMergedNonaktifBlock(currentRow, endRow, 1, 6);
         }
       } else {
-        // Jika data kosong di bagian bawah, render tanpa teks (blank space)
-        for (let col = 1; col <= 6; col++) row.getCell(col).value = "";
-      }
+        if (log1) {
+          // Ambil penomoran index asli supaya hitungan hari tidak kacau ketika dilompati
+          const dayNum = uniqueDates.indexOf(log1.date) + 1;
+          row.getCell(1).value = dayNum;
+          row.getCell(2).value = log1.date;
 
-      for (let c = 1; c <= 6; c++) {
-        const cell = row.getCell(c);
-        if (!cell.font) cell.font = { size: 8, name: "Arial" };
-        cell.alignment = { horizontal: "center", vertical: "middle" };
-        // Terapkan border hanya jika ada log (mencegah border melayang di sel kosong)
-        if (log1) applyBorder(cell);
-      }
+          const targetCell = row.getCell(3);
+          const mergeRange = `C${currentRow}:F${currentRow}`;
 
-      // === RENDER ORANG 2 ===
-      if (emp2) {
-        if (log2) {
-          const dayNum = uniqueDates.indexOf(log2.date) + 1;
-          row.getCell(8).value = dayNum;
-          row.getCell(9).value = log2.date;
-
-          const targetCell = row.getCell(10);
-          const mergeRange = `J${currentRow}:M${currentRow}`;
-
-          if (log2.isNonaktif || log2.status === "NONAKTIF") {
-            targetCell.value = "NONAKTIF";
-            worksheet.mergeCells(mergeRange);
-            targetCell.font = {
-              bold: true,
-              color: { argb: "FF334155" },
-              size: 8,
-              name: "Arial",
-            };
-            targetCell.fill = {
-              type: "pattern",
-              pattern: "solid",
-              fgColor: { argb: "FFE2E8F0" },
-            };
-          } else if (log2.isHoliday && !log2.in && !log2.isSpecialWorkDay) {
-            targetCell.value = `LIBUR: ${log2.holidayName?.toUpperCase()}`;
+          if (log1.isHoliday && !log1.in && !log1.isSpecialWorkDay) {
+            targetCell.value = `LIBUR: ${log1.holidayName?.toUpperCase()}`;
             worksheet.mergeCells(mergeRange);
             targetCell.font = {
               bold: true,
@@ -438,10 +380,10 @@ export const exportAttendanceToExcel = async (
               pattern: "solid",
               fgColor: { argb: "FFFFE6E6" },
             };
-          } else if (log2.leaveType && !log2.in) {
-            const style = getStatusStyle(log2.leaveType, log2.leaveCategory);
-            let leaveText = log2.leaveType;
-            if (log2.leaveCategory) leaveText += ` (${log2.leaveCategory})`;
+          } else if (log1.leaveType && !log1.in) {
+            const style = getStatusStyle(log1.leaveType, log1.leaveCategory);
+            let leaveText = log1.leaveType;
+            if (log1.leaveCategory) leaveText += ` (${log1.leaveCategory})`;
             targetCell.value = leaveText;
             worksheet.mergeCells(mergeRange);
             if (style) {
@@ -457,7 +399,7 @@ export const exportAttendanceToExcel = async (
                 fgColor: { argb: style.bgColor },
               };
             }
-          } else if (!log2.in && log2.status === "ALPHA") {
+          } else if (!log1.in && log1.status === "ALPHA") {
             targetCell.value = "ALPA";
             worksheet.mergeCells(mergeRange);
             targetCell.font = {
@@ -471,11 +413,11 @@ export const exportAttendanceToExcel = async (
               pattern: "solid",
               fgColor: { argb: "FFFFD9D9" },
             };
-          } else if (!log2.in && log2.status === "DAY OFF") {
-            targetCell.value = translateDay(log2.dayName);
+          } else if (!log1.in && log1.status === "DAY OFF") {
+            targetCell.value = translateDay(log1.dayName);
             worksheet.mergeCells(mergeRange);
             targetCell.font = { size: 8, name: "Arial" };
-          } else if (!log2.in && log2.isSpecialWorkDay) {
+          } else if (!log1.in && log1.isSpecialWorkDay) {
             targetCell.value = "DINAS";
             worksheet.mergeCells(mergeRange);
             targetCell.font = {
@@ -490,36 +432,154 @@ export const exportAttendanceToExcel = async (
               fgColor: { argb: "FFFFE5CC" },
             };
           } else {
-            row.getCell(10).value = log2.in ? log2.in.substring(0, 5) : "-";
-            row.getCell(11).value = log2.out ? log2.out.substring(0, 5) : "-";
-            row.getCell(12).value =
-              log2.isLateApproved && log2.lateDuration !== "-"
-                ? `izin - ${log2.lateDuration}`
-                : log2.lateDuration !== "-"
-                  ? log2.lateDuration
+            row.getCell(3).value = log1.in ? log1.in.substring(0, 5) : "-";
+            row.getCell(4).value = log1.out ? log1.out.substring(0, 5) : "-";
+            row.getCell(5).value =
+              log1.isLateApproved && log1.lateDuration !== "-"
+                ? `izin - ${log1.lateDuration}`
+                : log1.lateDuration !== "-"
+                  ? log1.lateDuration
                   : "-";
-            row.getCell(13).value =
-              log2.isEarlyApproved && log2.earlyLeaveDuration !== "-"
-                ? `izin - ${log2.earlyLeaveDuration}`
-                : log2.earlyLeaveDuration !== "-"
-                  ? log2.earlyLeaveDuration
+            row.getCell(6).value =
+              log1.isEarlyApproved && log1.earlyLeaveDuration !== "-"
+                ? `izin - ${log1.earlyLeaveDuration}`
+                : log1.earlyLeaveDuration !== "-"
+                  ? log1.earlyLeaveDuration
                   : "-";
 
-            if (log2.partialLeave) {
-              row.getCell(10).note =
-                `${log2.partialLeave.type}: ${log2.partialLeave.timeRange}`;
+            if (log1.partialLeave) {
+              row.getCell(3).note =
+                `${log1.partialLeave.type}: ${log1.partialLeave.timeRange}`;
             }
           }
         } else {
           // Jika data kosong di bagian bawah, render tanpa teks (blank space)
-          for (let col = 8; col <= 13; col++) row.getCell(col).value = "";
+          for (let col = 1; col <= 6; col++) row.getCell(col).value = "";
         }
 
-        for (let c = 8; c <= 13; c++) {
+        for (let c = 1; c <= 6; c++) {
           const cell = row.getCell(c);
           if (!cell.font) cell.font = { size: 8, name: "Arial" };
           cell.alignment = { horizontal: "center", vertical: "middle" };
-          if (log2) applyBorder(cell);
+          // Terapkan border hanya jika ada log (mencegah border melayang di sel kosong)
+          if (log1) applyBorder(cell);
+        }
+      }
+
+      // === RENDER ORANG 2 ===
+      if (emp2) {
+        const span2 = nonaktifSpans2.get(d);
+        if (span2) {
+          if (d === span2.startIdx) {
+            const endRow = currentRow + (span2.endIdx - span2.startIdx);
+            renderMergedNonaktifBlock(currentRow, endRow, 8, 13);
+          }
+        } else {
+          if (log2) {
+            const dayNum = uniqueDates.indexOf(log2.date) + 1;
+            row.getCell(8).value = dayNum;
+            row.getCell(9).value = log2.date;
+
+            const targetCell = row.getCell(10);
+            const mergeRange = `J${currentRow}:M${currentRow}`;
+
+            if (log2.isHoliday && !log2.in && !log2.isSpecialWorkDay) {
+              targetCell.value = `LIBUR: ${log2.holidayName?.toUpperCase()}`;
+              worksheet.mergeCells(mergeRange);
+              targetCell.font = {
+                bold: true,
+                color: { argb: "FFFF0000" },
+                size: 8,
+                name: "Arial",
+              };
+              targetCell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FFFFE6E6" },
+              };
+            } else if (log2.leaveType && !log2.in) {
+              const style = getStatusStyle(log2.leaveType, log2.leaveCategory);
+              let leaveText = log2.leaveType;
+              if (log2.leaveCategory) leaveText += ` (${log2.leaveCategory})`;
+              targetCell.value = leaveText;
+              worksheet.mergeCells(mergeRange);
+              if (style) {
+                targetCell.font = {
+                  bold: true,
+                  color: { argb: style.textColor },
+                  size: 8,
+                  name: "Arial",
+                };
+                targetCell.fill = {
+                  type: "pattern",
+                  pattern: "solid",
+                  fgColor: { argb: style.bgColor },
+                };
+              }
+            } else if (!log2.in && log2.status === "ALPHA") {
+              targetCell.value = "ALPA";
+              worksheet.mergeCells(mergeRange);
+              targetCell.font = {
+                bold: true,
+                color: { argb: "FFFF0000" },
+                size: 8,
+                name: "Arial",
+              };
+              targetCell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FFFFD9D9" },
+              };
+            } else if (!log2.in && log2.status === "DAY OFF") {
+              targetCell.value = translateDay(log2.dayName);
+              worksheet.mergeCells(mergeRange);
+              targetCell.font = { size: 8, name: "Arial" };
+            } else if (!log2.in && log2.isSpecialWorkDay) {
+              targetCell.value = "DINAS";
+              worksheet.mergeCells(mergeRange);
+              targetCell.font = {
+                bold: true,
+                color: { argb: "FFB45F06" },
+                size: 8,
+                name: "Arial",
+              };
+              targetCell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FFFFE5CC" },
+              };
+            } else {
+              row.getCell(10).value = log2.in ? log2.in.substring(0, 5) : "-";
+              row.getCell(11).value = log2.out ? log2.out.substring(0, 5) : "-";
+              row.getCell(12).value =
+                log2.isLateApproved && log2.lateDuration !== "-"
+                  ? `izin - ${log2.lateDuration}`
+                  : log2.lateDuration !== "-"
+                    ? log2.lateDuration
+                    : "-";
+              row.getCell(13).value =
+                log2.isEarlyApproved && log2.earlyLeaveDuration !== "-"
+                  ? `izin - ${log2.earlyLeaveDuration}`
+                  : log2.earlyLeaveDuration !== "-"
+                    ? log2.earlyLeaveDuration
+                    : "-";
+
+              if (log2.partialLeave) {
+                row.getCell(10).note =
+                  `${log2.partialLeave.type}: ${log2.partialLeave.timeRange}`;
+              }
+            }
+          } else {
+            // Jika data kosong di bagian bawah, render tanpa teks (blank space)
+            for (let col = 8; col <= 13; col++) row.getCell(col).value = "";
+          }
+
+          for (let c = 8; c <= 13; c++) {
+            const cell = row.getCell(c);
+            if (!cell.font) cell.font = { size: 8, name: "Arial" };
+            cell.alignment = { horizontal: "center", vertical: "middle" };
+            if (log2) applyBorder(cell);
+          }
         }
       }
       currentRow++;
