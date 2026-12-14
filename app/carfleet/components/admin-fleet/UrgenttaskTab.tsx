@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   Siren,
   Sparkles,
-  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -256,9 +255,7 @@ function VehicleSearchDropdown({
                       setOpen(false);
                     }}
                     className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition ${
-                      isSelected
-                        ? "bg-indigo-50/80"
-                        : "hover:bg-slate-50"
+                      isSelected ? "bg-indigo-50/80" : "hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -706,15 +703,18 @@ export function UrgentTaskTab({
     bookingId: string,
     patch: Partial<UrgentConflictResolution>,
   ) => {
-    setResolutions((prev) => ({
-      ...prev,
-      [bookingId]: {
-        conflictBookingId: bookingId,
-        action: prev[bookingId]?.action || "SWAP_VEHICLE",
-        ...prev[bookingId],
-        ...patch,
-      },
-    }));
+    setResolutions((prev) => {
+      const existing = prev[bookingId];
+      return {
+        ...prev,
+        [bookingId]: {
+          ...existing,
+          ...patch,
+          conflictBookingId: bookingId,
+          action: patch.action ?? existing?.action ?? "SWAP_VEHICLE",
+        },
+      };
+    });
   };
 
   const handleValidateAndOpenConfirm = (e: React.FormEvent) => {
