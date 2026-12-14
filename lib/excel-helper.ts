@@ -21,6 +21,7 @@ export interface AttendanceLog {
   isLateApproved?: boolean;
   isEarlyApproved?: boolean;
   isAbsent: boolean;
+  isNonaktif?: boolean;
   status: string;
   leaveType?: string | null;
   leaveCategory?: string | null;
@@ -36,7 +37,11 @@ export interface EmployeeReport {
   niy: string | null;
   jabatan: string | null;
   isGuruRole: boolean;
-  divisiId?: number | string; // Tambahkan divisiId di sini
+  divisiId?: number | string;
+  joinDate?: string | Date | null;
+  isNonaktif?: boolean;
+  tanggalNonaktif?: string | Date | null;
+  tanggalAktifKembali?: string | Date | null;
   shiftName: string;
   checkIn: string;
   checkOut: string;
@@ -186,6 +191,7 @@ export const exportAttendanceToExcel = async (
 
     return `${roleText} ${hariKerja} HARI KERJA : ${mainShift}`;
   };
+
   for (let i = 0; i < dataToExport.length; i += 2) {
     const emp1 = dataToExport[i];
     const emp2 = dataToExport[i + 1];
@@ -262,7 +268,7 @@ export const exportAttendanceToExcel = async (
     const dates2 = emp2 ? emp2.logs.map((l) => l.date) : [];
     const uniqueDates = Array.from(new Set([...dates1, ...dates2])).sort();
 
-    // Loop berdasakan jumlah data terbanyak (merapatkan baris jika salah satu libur)
+    // Loop berdasarkan jumlah data terbanyak (merapatkan baris jika salah satu libur)
     const maxLogs = Math.max(emp1.logs.length, emp2 ? emp2.logs.length : 0);
 
     for (let d = 0; d < maxLogs; d++) {
@@ -278,10 +284,24 @@ export const exportAttendanceToExcel = async (
         row.getCell(1).value = dayNum;
         row.getCell(2).value = log1.date;
 
-        let targetCell = row.getCell(3);
-        let mergeRange = `C${currentRow}:F${currentRow}`;
+        const targetCell = row.getCell(3);
+        const mergeRange = `C${currentRow}:F${currentRow}`;
 
-        if (log1.isHoliday && !log1.in && !log1.isSpecialWorkDay) {
+        if (log1.isNonaktif || log1.status === "NONAKTIF") {
+          targetCell.value = "NONAKTIF";
+          worksheet.mergeCells(mergeRange);
+          targetCell.font = {
+            bold: true,
+            color: { argb: "FF334155" },
+            size: 8,
+            name: "Arial",
+          };
+          targetCell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FFE2E8F0" },
+          };
+        } else if (log1.isHoliday && !log1.in && !log1.isSpecialWorkDay) {
           targetCell.value = `LIBUR: ${log1.holidayName?.toUpperCase()}`;
           worksheet.mergeCells(mergeRange);
           targetCell.font = {
@@ -387,10 +407,24 @@ export const exportAttendanceToExcel = async (
           row.getCell(8).value = dayNum;
           row.getCell(9).value = log2.date;
 
-          let targetCell = row.getCell(10);
-          let mergeRange = `J${currentRow}:M${currentRow}`;
+          const targetCell = row.getCell(10);
+          const mergeRange = `J${currentRow}:M${currentRow}`;
 
-          if (log2.isHoliday && !log2.in && !log2.isSpecialWorkDay) {
+          if (log2.isNonaktif || log2.status === "NONAKTIF") {
+            targetCell.value = "NONAKTIF";
+            worksheet.mergeCells(mergeRange);
+            targetCell.font = {
+              bold: true,
+              color: { argb: "FF334155" },
+              size: 8,
+              name: "Arial",
+            };
+            targetCell.fill = {
+              type: "pattern",
+              pattern: "solid",
+              fgColor: { argb: "FFE2E8F0" },
+            };
+          } else if (log2.isHoliday && !log2.in && !log2.isSpecialWorkDay) {
             targetCell.value = `LIBUR: ${log2.holidayName?.toUpperCase()}`;
             worksheet.mergeCells(mergeRange);
             targetCell.font = {
