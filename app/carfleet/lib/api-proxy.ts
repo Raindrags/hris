@@ -2,9 +2,11 @@ import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 
 const BACKEND_BASE_URL =
-  process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || '';
+  process.env.BACKEND_API_URL ||
+  process.env.NEXT_BACKEND_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:3434';
 
-// Sesuaikan nama cookie token dengan yang dipakai proyek Next.js Anda
 const AUTH_COOKIE_NAMES = ['access_token', 'token', 'auth_token'];
 
 interface ProxyOptions {
@@ -13,21 +15,28 @@ interface ProxyOptions {
   queryString?: string;
 }
 
+function parseUserDataCookie(raw?: string): Record<string, any> | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    try {
+      return JSON.parse(decodeURIComponent(raw));
+    } catch {
+      return null;
+    }
+  }
+}
+
 export async function proxyToBackend(
   req: NextRequest,
   backendPath: string,
-  options: ProxyOptions = {}
+  options: ProxyOptions = {},
 ) {
-  if (!BACKEND_BASE_URL) {
-    return NextResponse.json(
-      { message: 'Konfigurasi BACKEND_API_URL belum diatur di environment server.' },
-      { status: 500 }
-    );
-  }
-
   try {
     const cookieStore = await cookies();
     const incomingAuth = req.headers.get('authorization');
+    const parsedUser = parseUserDataCookie(cookieStore.get('user_data')?.value);
 
     let tokenFromCookie: string | undefined;
     for (const name of AUTH_COOKIE_NAMES) {
@@ -36,6 +45,9 @@ export async function proxyToBackend(
         tokenFromCookie = val;
         break;
       }
+    }
+    if (!tokenFromCookie) {
+      tokenFromCookie = parsedUser?.accessToken || parsedUser?.token;
     }
 
     const headers: Record<string, string> = {
@@ -52,7 +64,17 @@ export async function proxyToBackend(
       headers['Authorization'] = `Bearer ${tokenFromCookie}`;
     }
 
-    // Teruskan seluruh cookie session jika backend memakai cookie-based auth
+    if (parsedUser?.id) {
+      headers['x-user-id'] = String(parsedUser.id);
+    }
+    if (parsedUser?.name) {
+      const safeName = String(parsedUser.name).replace(/[^\x20-\x7E]/g, '');
+      if (safeName) headers['x-user-name'] = safeName;
+    }
+    if (parsedUser?.role) {
+      headers['x-user-role'] = String(parsedUser.role);
+    }
+
     const rawCookieHeader = req.headers.get('cookie');
     if (rawCookieHeader) {
       headers['Cookie'] = rawCookieHeader;
@@ -82,7 +104,7 @@ export async function proxyToBackend(
     console.error(`[API Proxy Error] ${backendPath}:`, error);
     return NextResponse.json(
       { message: 'Gagal terhubung ke server backend. Silakan coba lagi.' },
-      { status: 502 }
+      { status: 502 },
     );
   }
 }

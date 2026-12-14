@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   BellRing,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  MessageCircle,
   Navigation,
   Phone,
   RefreshCw,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,6 +34,16 @@ import { DriverReturnReportModal } from "./DriverReturnReportModal";
 
 interface DriverPortalViewProps {
   initialDriverId?: string;
+}
+
+interface ApprovedRideShareInfo {
+  id: string;
+  picName: string;
+  picPhone: string | null;
+  passengerCount: number;
+  pickupLocation: string | null;
+  destination: string | null;
+  note: string | null;
 }
 
 const STATUS_BADGE_MAP: Record<DriverBookingStatus, string> = {
@@ -93,6 +106,71 @@ function getOverdueMinutes(b: DriverBookingItem): number {
   return Math.max(0, Math.floor(diff / 60000));
 }
 
+function formatTelHref(rawPhone: string): string {
+  return `tel:${rawPhone.replace(/[^\d+]/g, "")}`;
+}
+
+function formatWaUrl(rawPhone: string): string {
+  const digits = rawPhone.replace(/\D/g, "");
+  const normalized = digits.startsWith("0") ? `62${digits.slice(1)}` : digits;
+  return `https://wa.me/${normalized}`;
+}
+
+/**
+ * Ekstrak daftar peserta ride-share yang sudah berstatus APPROVED oleh Admin GA
+ * beserta jumlah penumpang dan nomor PIC masing-masing.
+ */
+function extractApprovedRideShares(
+  booking: DriverBookingItem,
+): ApprovedRideShareInfo[] {
+  const rawList = (booking as unknown as Record<string, unknown>).rideShares;
+  if (!Array.isArray(rawList)) return [];
+
+  return rawList
+    .filter((item): item is Record<string, unknown> => {
+      if (!item || typeof item !== "object") return false;
+      const status = String(item.status || "").toUpperCase();
+      return status === "APPROVED";
+    })
+    .map((item, idx) => {
+      const userObj =
+        item.user && typeof item.user === "object"
+          ? (item.user as Record<string, unknown>)
+          : null;
+
+      const picName = String(
+        item.picName ||
+          userObj?.name ||
+          item.passengerName ||
+          item.requesterName ||
+          `Peserta Ride Share #${idx + 1}`,
+      );
+
+      const rawPhone =
+        item.contactNumber ||
+        item.picPhone ||
+        item.phone ||
+        userObj?.phone ||
+        null;
+
+      const rawCount =
+        item.passengers ?? item.passengerCount ?? item.seats ?? 1;
+      const passengerCount = Math.max(1, Number(rawCount) || 1);
+
+      return {
+        id: String(item.id || `${booking.id}-rs-${idx}`),
+        picName,
+        picPhone: rawPhone ? String(rawPhone) : null,
+        passengerCount,
+        pickupLocation: item.pickupLocation
+          ? String(item.pickupLocation)
+          : null,
+        destination: item.destination ? String(item.destination) : null,
+        note: item.note ? String(item.note) : null,
+      };
+    });
+}
+
 export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
   const {
     driver,
@@ -132,6 +210,58 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
   >([]);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
 
+  // Kumpulkan semua tugas aktif yang memiliki persetujuan ride share dari Admin GA
+  const activeRideShareAlerts = useMemo(() => {
+    return activeTasks
+      .map((booking) => {
+        const approvedShares = extractApprovedRideShares(booking);
+        const rideSharePassengers = approvedShares.reduce(
+          (sum, item) => sum + item.passengerCount,
+          0,
+        );
+        const mainPassengers = Math.max(1, Number(booking.passengers) || 1);
+
+        return {
+          booking,
+          approvedShares,
+          rideSharePassengers,
+          mainPassengers,
+          totalPassengersInCar: mainPassengers + rideSharePassengers,
+        };
+      })
+      .filter((entry) => entry.approvedShares.length > 0);
+  }, [activeTasks]);
+
+  // Sinkronisasi otomatis real-time (SSE) menggunakan nama event bertitik sesuai backend
+  const activeDriverId = selectedDriverId || driver?.id;
+  useEffect(() => {
+    if (!activeDriverId || typeof window === "undefined") return;
+
+    const streamUrl = `/api/carfleet/fleet/stream?userId=${encodeURIComponent(activeDriverId)}&role=DRIVER`;
+    const eventSource = new EventSource(streamUrl);
+
+    const handleRealtimeUpdate = () => {
+      refresh();
+    };
+
+    eventSource.addEventListener("booking.updated", handleRealtimeUpdate);
+    eventSource.addEventListener("rideshare.updated", handleRealtimeUpdate);
+    eventSource.addEventListener("notification.created", handleRealtimeUpdate);
+
+    return () => {
+      eventSource.removeEventListener("booking.updated", handleRealtimeUpdate);
+      eventSource.removeEventListener(
+        "rideshare.updated",
+        handleRealtimeUpdate,
+      );
+      eventSource.removeEventListener(
+        "notification.created",
+        handleRealtimeUpdate,
+      );
+      eventSource.close();
+    };
+  }, [activeDriverId, refresh]);
+
   useEffect(() => {
     if (!detailBookingId) {
       setTimelineLogs([]);
@@ -164,6 +294,11 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
       active = false;
     };
   }, [detailBookingId]);
+
+  const selectedDetailRideShares = useMemo(() => {
+    if (!selectedDetailBooking) return [];
+    return extractApprovedRideShares(selectedDetailBooking);
+  }, [selectedDetailBooking]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-3 py-6 sm:px-6">
@@ -212,6 +347,129 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
         </div>
       </div>
 
+      {/* Pemberitahuan Persetujuan Ride Share oleh Admin GA */}
+      {!loading && activeRideShareAlerts.length > 0 && (
+        <div className="space-y-3 rounded-2xl border-2 border-sky-300 bg-gradient-to-br from-sky-50 via-white to-indigo-50/70 p-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-xs">
+              <UserPlus className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-sky-950">
+                  Pemberitahuan Ride Share Disetujui Admin
+                </h2>
+                <span className="rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {activeRideShareAlerts.reduce(
+                    (acc, item) => acc + item.rideSharePassengers,
+                    0,
+                  )}{" "}
+                  Orang Ikut Mobil
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                Admin GA telah menyetujui penumpang tambahan (ride share) pada
+                perjalanan aktif Anda. Pastikan berkoordinasi dengan PIC
+                sebelum berangkat.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {activeRideShareAlerts.map(
+              ({
+                booking,
+                approvedShares,
+                rideSharePassengers,
+                mainPassengers,
+                totalPassengersInCar,
+              }) => (
+                <div
+                  key={`rs-alert-${booking.id}`}
+                  className="rounded-xl border border-sky-200 bg-white p-3.5 shadow-2xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div className="text-xs font-bold text-slate-900">
+                      {booking.code || booking.id} — {booking.destination}
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-extrabold text-indigo-800">
+                      <Users className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>
+                        +{rideSharePassengers} Orang Ride Share (Total{" "}
+                        {totalPassengersInCar} Orang di Mobil)
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Rincian kapasitas: <strong>{mainPassengers} orang</strong>{" "}
+                    pemohon utama + <strong>{rideSharePassengers} orang</strong>{" "}
+                    peserta ride share.
+                  </p>
+
+                  <div className="mt-2.5 space-y-2">
+                    {approvedShares.map((rs) => (
+                      <div
+                        key={rs.id}
+                        className="flex flex-col justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2 sm:flex-row sm:items-center"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-slate-900">
+                              PIC: {rs.picName}
+                            </span>
+                            <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                              {rs.passengerCount} orang ikut
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-600">
+                            Nomor PIC:{" "}
+                            <strong className="font-mono text-slate-800">
+                              {rs.picPhone || "Nomor belum tersedia"}
+                            </strong>
+                          </div>
+                          {(rs.pickupLocation || rs.destination || rs.note) && (
+                            <p className="mt-0.5 text-[10px] text-slate-500">
+                              {rs.pickupLocation
+                                ? `Titik Jemput: ${rs.pickupLocation}`
+                                : ""}
+                              {rs.pickupLocation && rs.destination ? " • " : ""}
+                              {rs.destination ? `Tujuan: ${rs.destination}` : ""}
+                              {rs.note ? ` (${rs.note})` : ""}
+                            </p>
+                          )}
+                        </div>
+
+                        {rs.picPhone && (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <a
+                              href={formatTelHref(rs.picPhone)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100"
+                            >
+                              <Phone className="h-3 w-3 text-indigo-600" />
+                              Telepon
+                            </a>
+                            <a
+                              href={formatWaUrl(rs.picPhone)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-700"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              WhatsApp
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Error State */}
       {error && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
@@ -251,6 +509,13 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
               const overdue = isBookingOverdue(b);
               const requesterName = b.user?.name || b.picName;
               const startKmDisplay = b.startKm ?? b.vehicle?.currentKm ?? 0;
+              const approvedShares = extractApprovedRideShares(b);
+              const rideSharePassengers = approvedShares.reduce(
+                (sum, item) => sum + item.passengerCount,
+                0,
+              );
+              const totalPassengersInCar =
+                Math.max(1, Number(b.passengers) || 1) + rideSharePassengers;
 
               return (
                 <Card
@@ -276,14 +541,22 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
                       <span className="text-sm font-extrabold text-slate-900">
                         {b.code || b.id}
                       </span>
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
-                          STATUS_BADGE_MAP[b.status] ||
-                          "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {b.status.replace(/_/g, " ")}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {approvedShares.length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
+                            <UserPlus className="h-3 w-3" />+
+                            {rideSharePassengers} Ride Share
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                            STATUS_BADGE_MAP[b.status] ||
+                            "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {b.status.replace(/_/g, " ")}
+                        </span>
+                      </div>
                     </div>
 
                     <div>
@@ -296,11 +569,15 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
                           <strong className="text-slate-700">
                             {requesterName}
                           </strong>{" "}
-                          ({b.passengers} penumpang)
+                          ({b.passengers} penumpang utama
+                          {rideSharePassengers > 0
+                            ? ` • Total ${totalPassengersInCar} org di mobil`
+                            : ""}
+                          )
                         </span>
                         {b.contactNumber && (
                           <a
-                            href={`tel:${b.contactNumber}`}
+                            href={formatTelHref(b.contactNumber)}
                             className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
                           >
                             <Phone className="h-3 w-3" />
@@ -335,6 +612,69 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
                         </span>
                       </div>
                     </div>
+
+                    {/* Info Peserta Ride Share Disetujui di Dalam Kartu Tugas */}
+                    {approvedShares.length > 0 && (
+                      <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 font-extrabold text-sky-900">
+                            <UserPlus className="h-3.5 w-3.5 text-sky-600" />
+                            Ride Share Disetujui ({rideSharePassengers} Orang
+                            Ikut ke Mobil)
+                          </span>
+                          <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700 shadow-2xs">
+                            Total di Mobil: {totalPassengersInCar} Orang
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {approvedShares.map((rs) => (
+                            <div
+                              key={rs.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200/70 bg-white px-2.5 py-1.5 text-[11px]"
+                            >
+                              <div>
+                                <span className="font-bold text-slate-900">
+                                  {rs.picName}
+                                </span>{" "}
+                                <span className="font-semibold text-sky-700">
+                                  ({rs.passengerCount} org)
+                                </span>
+                                {rs.pickupLocation && (
+                                  <span className="block text-[10px] text-slate-500">
+                                    Jemput: {rs.pickupLocation}
+                                  </span>
+                                )}
+                              </div>
+
+                              {rs.picPhone ? (
+                                <div className="flex items-center gap-2">
+                                  <a
+                                    href={formatTelHref(rs.picPhone)}
+                                    className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
+                                  >
+                                    <Phone className="h-3 w-3" />
+                                    {rs.picPhone}
+                                  </a>
+                                  <a
+                                    href={formatWaUrl(rs.picPhone)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-200"
+                                  >
+                                    WA
+                                  </a>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] italic text-slate-400">
+                                  No. PIC tidak ada
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {b.note && (
                       <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
@@ -500,6 +840,33 @@ export function DriverPortalView({ initialDriverId }: DriverPortalViewProps) {
                   {formatDateTime(selectedDetailBooking.startAt)} →{" "}
                   {formatDateTime(selectedDetailBooking.endAt)}
                 </p>
+
+                {selectedDetailRideShares.length > 0 && (
+                  <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2">
+                    <div className="font-bold text-sky-900">
+                      Penumpang Ride Share Disetujui (
+                      {selectedDetailRideShares.reduce(
+                        (s, item) => s + item.passengerCount,
+                        0,
+                      )}{" "}
+                      org ikut):
+                    </div>
+                    {selectedDetailRideShares.map((rs) => (
+                      <div
+                        key={rs.id}
+                        className="rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11px]"
+                      >
+                        <div className="font-bold text-slate-800">
+                          {rs.picName} ({rs.passengerCount} orang)
+                        </div>
+                        <div className="text-slate-600">
+                          No. PIC: {rs.picPhone || "-"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {selectedDetailBooking.endKm !== null && (
                   <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-200 pt-2">
                     <div>

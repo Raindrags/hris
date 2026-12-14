@@ -195,3 +195,47 @@ export interface MonthlyReportResponse {
   }>;
   rows: MonthlyReportRow[];
 }
+
+export interface RoutineDriverDelegation {
+  id: string;
+  routineScheduleId: string;
+  originalDriverId?: string | null;
+  delegateDriverId: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: "ACTIVE" | "CANCELLED";
+  createdAt?: string;
+  routineSchedule?: {
+    id: string;
+    name: string;
+    route: string;
+    startTime: string;
+    endTime: string;
+    vehicle?: Vehicle;
+  };
+  originalDriver?: { id: string; name: string; phone?: string | null } | null;
+  delegateDriver?: { id: string; name: string; phone?: string | null };
+}
+
+export interface UrgentConflictResolution {
+  conflictBookingId: string;
+  action: "SWAP_VEHICLE" | "PENDING_ALTERNATIVE" | "CANCEL_BOOKING";
+  replacementVehicleId?: string;
+  note?: string;
+}
+
+export interface CreateUrgentReassignmentPayload {
+  vehicleId: string;
+  driverId?: string | null;
+  driverName?: string | null;
+  urgentCategory: string;
+  destination: string;
+  purpose: string;
+  startAt: string;
+  endAt: string;
+  passengers?: number;
+  picName?: string;
+  contactNumber?: string;
+  resolutions: UrgentConflictResolution[];
+}

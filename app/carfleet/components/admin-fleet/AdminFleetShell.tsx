@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   RefreshCw,
   ShieldCheck,
+  Siren,
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,6 +49,7 @@ import {
   type FleetNotificationItem,
 } from "../carfleet/FleetRealtimeProvider";
 import { FleetPushToggle } from "../carfleet/FleetPushToggle";
+import { UrgentTaskTab } from "./UrgenttaskTab";
 
 export type AdminTabKey =
   | "dashboard"
@@ -55,6 +57,7 @@ export type AdminTabKey =
   | "fleet"
   | "keys"
   | "routines"
+  | "urgent"
   | "reports";
 
 export function AdminFleetShell() {
@@ -82,106 +85,99 @@ export function AdminFleetShell() {
 
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
 
-  const fetchAllData = useCallback(
-    async (isSilent = false) => {
-      if (isSilent) setRefreshing(true);
-      else setLoading(true);
-      setError(null);
+  const fetchAllData = useCallback(async (isSilent = false) => {
+    if (isSilent) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
 
-      try {
-        const [
-          vehiclesRes,
-          bookingsRes,
-          driversRes,
-          keyLogsRes,
-          maintenancesRes,
-          routinesRes,
-        ] = await Promise.allSettled([
-          fleetApi.getVehicles(),
-          fleetApi.getBookings(),
-          fleetApi.getDrivers(),
-          fleetApi.getKeyLogs(),
-          fleetApi.getMaintenances(),
-          fleetApi.getRoutines(),
-        ]);
+    try {
+      const [
+        vehiclesRes,
+        bookingsRes,
+        driversRes,
+        keyLogsRes,
+        maintenancesRes,
+        routinesRes,
+      ] = await Promise.allSettled([
+        fleetApi.getVehicles(),
+        fleetApi.getBookings(),
+        fleetApi.getDrivers(),
+        fleetApi.getKeyLogs(),
+        fleetApi.getMaintenances(),
+        fleetApi.getRoutines(),
+      ]);
 
-        if (
-          vehiclesRes.status === "fulfilled" &&
-          Array.isArray(vehiclesRes.value)
-        ) {
-          setVehicles(vehiclesRes.value);
-        }
-        if (
-          bookingsRes.status === "fulfilled" &&
-          Array.isArray(bookingsRes.value)
-        ) {
-          setBookings(bookingsRes.value);
-        }
-        if (
-          driversRes.status === "fulfilled" &&
-          Array.isArray(driversRes.value)
-        ) {
-          setDrivers(driversRes.value);
-        }
-        if (
-          keyLogsRes.status === "fulfilled" &&
-          Array.isArray(keyLogsRes.value)
-        ) {
-          setKeyLogs(keyLogsRes.value);
-        }
-        if (
-          maintenancesRes.status === "fulfilled" &&
-          Array.isArray(maintenancesRes.value)
-        ) {
-          setMaintenances(maintenancesRes.value);
-        }
-        if (
-          routinesRes.status === "fulfilled" &&
-          Array.isArray(routinesRes.value)
-        ) {
-          setRoutines(routinesRes.value);
-        }
-
-        // Tampilkan banner error hanya jika endpoint utama yang sudah aktif gagal dimuat
-        const criticalFailure = [
-          vehiclesRes,
-          maintenancesRes,
-          routinesRes,
-        ].find((res) => res.status === "rejected");
-
-        if (criticalFailure && criticalFailure.status === "rejected") {
-          const msg =
-            criticalFailure.reason instanceof Error
-              ? criticalFailure.reason.message
-              : "Gagal memuat data armada.";
-          setError(msg);
-          if (!isSilent) {
-            toast.error(msg);
-          }
-        }
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+      if (
+        vehiclesRes.status === "fulfilled" &&
+        Array.isArray(vehiclesRes.value)
+      ) {
+        setVehicles(vehiclesRes.value);
       }
-    },
-    [],
-  );
+      if (
+        bookingsRes.status === "fulfilled" &&
+        Array.isArray(bookingsRes.value)
+      ) {
+        setBookings(bookingsRes.value);
+      }
+      if (
+        driversRes.status === "fulfilled" &&
+        Array.isArray(driversRes.value)
+      ) {
+        setDrivers(driversRes.value);
+      }
+      if (
+        keyLogsRes.status === "fulfilled" &&
+        Array.isArray(keyLogsRes.value)
+      ) {
+        setKeyLogs(keyLogsRes.value);
+      }
+      if (
+        maintenancesRes.status === "fulfilled" &&
+        Array.isArray(maintenancesRes.value)
+      ) {
+        setMaintenances(maintenancesRes.value);
+      }
+      if (
+        routinesRes.status === "fulfilled" &&
+        Array.isArray(routinesRes.value)
+      ) {
+        setRoutines(routinesRes.value);
+      }
+
+      const criticalFailure = [
+        vehiclesRes,
+        maintenancesRes,
+        routinesRes,
+      ].find((res) => res.status === "rejected");
+
+      if (criticalFailure && criticalFailure.status === "rejected") {
+        const msg =
+          criticalFailure.reason instanceof Error
+            ? criticalFailure.reason.message
+            : "Gagal memuat data armada.";
+        setError(msg);
+        if (!isSilent) {
+          toast.error(msg);
+        }
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchAllData(false);
   }, [fetchAllData]);
 
-  // Sinkronisasi real-time SSE saat ada perubahan status booking, serah kunci, atau perjalanan
   useFleetEvent("booking", () => {
     fetchAllData(true);
   });
 
-  // Sinkronisasi real-time SSE saat ada perubahan kuota / penumpang rideshare
   useFleetEvent("rideshare", () => {
     fetchAllData(true);
   });
 
-  // Perbarui evaluasi status overdue secara berkala setiap 30 detik
   useEffect(() => {
     const timer = setInterval(() => {
       setClockTick(Date.now());
@@ -207,6 +203,18 @@ export function AdminFleetShell() {
   const keysOutCount = useMemo(
     () => keyLogs.filter((k) => !k.returnedAt).length,
     [keyLogs],
+  );
+
+  const activeUrgentCount = useMemo(
+    () =>
+      bookings.filter(
+        (b) =>
+          ((b as any).isUrgent || b.purpose?.startsWith("[URGENT:")) &&
+          ["APPROVED", "CONFIRMED", "KEY_HANDED_OVER", "ON_TRIP"].includes(
+            b.status,
+          ),
+      ).length,
+    [bookings],
   );
 
   const handleMarkRead = async (notif: FleetNotificationItem) => {
@@ -264,6 +272,13 @@ export function AdminFleetShell() {
       badgeTone: "amber",
     },
     { key: "routines", label: "Jadwal Rutin", icon: CalendarClock },
+    {
+      key: "urgent",
+      label: "Urgent Task",
+      icon: Siren,
+      badge: activeUrgentCount || undefined,
+      badgeTone: "rose",
+    },
     { key: "reports", label: "Laporan Bulanan", icon: BarChart3 },
   ];
 
@@ -410,7 +425,7 @@ export function AdminFleetShell() {
           </div>
         </div>
 
-        {/* Sub-navigasi 6 Tab Admin GA */}
+        {/* Sub-navigasi 7 Tab Admin GA */}
         <div className="mx-auto max-w-7xl px-4 pb-3 sm:px-6">
           <nav className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-100/80 p-1">
             {navItems.map((item) => {
@@ -522,6 +537,16 @@ export function AdminFleetShell() {
                 routines={routines}
                 vehicles={vehicles}
                 drivers={drivers}
+                onDataChanged={() => fetchAllData(true)}
+              />
+            )}
+
+            {activeTab === "urgent" && (
+              <UrgentTaskTab
+                vehicles={vehicles}
+                bookings={bookings}
+                drivers={drivers}
+                onOpenTimeline={setDrawerBookingId}
                 onDataChanged={() => fetchAllData(true)}
               />
             )}

@@ -1,7 +1,14 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
-const BACKEND_BASE_URL = process.env.BACKEND_API_URL;
+function getBackendBaseUrl(): string {
+  const rawUrl =
+    process.env.BACKEND_API_URL ||
+    process.env.NEXT_BACKEND_API_URL ||
+    "http://localhost:3434";
+
+  return rawUrl.replace(/\/+$/, "");
+}
 
 // Endpoint yang berada di bawah @Controller('fleet') pada BookingsController
 const FLEET_CONTROLLER_PREFIXES = new Set([
@@ -35,45 +42,53 @@ function resolveBackendSegments(pathSegments: string[]): string[] {
   return pathSegments;
 }
 
+function parseUserDataCookie(raw?: string): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    try {
+      return JSON.parse(decodeURIComponent(raw)) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+}
+
 export async function forwardToFleetBackend(
   req: NextRequest,
   pathSegments: string[],
 ): Promise<NextResponse> {
-  if (!BACKEND_BASE_URL) {
-    console.error("[Fleet Proxy] BACKEND_API_URL tidak terbaca di env server.");
-    return NextResponse.json(
-      {
-        message:
-          "BACKEND_API_URL belum dikonfigurasi pada environment server.",
-      },
-      { status: 500 },
-    );
-  }
-
+  const backendBaseUrl = getBackendBaseUrl();
   const resolvedSegments = resolveBackendSegments(pathSegments);
   const sanitizedPath = resolvedSegments
     .map((seg) => encodeURIComponent(seg))
     .join("/");
 
   const search = req.nextUrl.search;
-  const targetUrl = `${BACKEND_BASE_URL.replace(/\/+$/, "")}/${sanitizedPath}${search}`;
-
-  console.log("[Fleet Proxy Request]", {
-    method: req.method,
-    backendBaseUrl: BACKEND_BASE_URL,
-    pathSegments,
-    resolvedSegments,
-    targetUrl,
-  });
+  const targetUrl = `${backendBaseUrl}/${sanitizedPath}${search}`;
 
   const cookieStore = await cookies();
+  const parsedUser = parseUserDataCookie(cookieStore.get("user_data")?.value);
+
   const tokenFromCookie =
     cookieStore.get("access_token")?.value ||
     cookieStore.get("token")?.value ||
-    cookieStore.get("session_token")?.value;
+    cookieStore.get("session_token")?.value ||
+    (typeof parsedUser?.accessToken === "string"
+      ? parsedUser.accessToken
+      : undefined) ||
+    (typeof parsedUser?.token === "string" ? parsedUser.token : undefined);
 
   const incomingAuth = req.headers.get("authorization");
   const incomingCookie = req.headers.get("cookie");
+
+  if (!parsedUser && !incomingAuth && !tokenFromCookie) {
+    return NextResponse.json(
+      { message: "Sesi pengguna tidak ditemukan. Silakan login ulang." },
+      { status: 401 },
+    );
+  }
 
   const forwardHeaders = new Headers();
   forwardHeaders.set("Accept", req.headers.get("accept") || "application/json");
@@ -87,6 +102,20 @@ export async function forwardToFleetBackend(
     forwardHeaders.set("Authorization", incomingAuth);
   } else if (tokenFromCookie) {
     forwardHeaders.set("Authorization", `Bearer ${tokenFromCookie}`);
+  }
+
+  if (parsedUser?.id) {
+    forwardHeaders.set("x-user-id", String(parsedUser.id));
+  }
+  if (parsedUser?.name) {
+    // Hindari error ByteString jika nama mengandung karakter non-ASCII
+    const safeName = String(parsedUser.name).replace(/[^\x20-\x7E]/g, "");
+    if (safeName) {
+      forwardHeaders.set("x-user-name", safeName);
+    }
+  }
+  if (parsedUser?.role) {
+    forwardHeaders.set("x-user-role", String(parsedUser.role));
   }
 
   if (incomingCookie) {
@@ -107,12 +136,6 @@ export async function forwardToFleetBackend(
       headers: forwardHeaders,
       body: body && body.byteLength > 0 ? body : undefined,
       cache: "no-store",
-    });
-
-    console.log("[Fleet Proxy Response]", {
-      method: req.method,
-      targetUrl,
-      status: upstreamRes.status,
     });
 
     const upstreamContentType = upstreamRes.headers.get("content-type") || "";
@@ -139,7 +162,7 @@ export async function forwardToFleetBackend(
   } catch (error) {
     console.error("[Fleet Proxy Error]", {
       method: req.method,
-      backendBaseUrl: BACKEND_BASE_URL,
+      backendBaseUrl,
       targetUrl,
       error,
     });

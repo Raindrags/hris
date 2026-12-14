@@ -15,16 +15,32 @@ interface ForwardOptions {
   body?: unknown;
 }
 
+function parseUserDataCookie(raw?: string): Record<string, any> | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    try {
+      return JSON.parse(decodeURIComponent(raw));
+    } catch {
+      return null;
+    }
+  }
+}
+
 export async function forwardToNest(
   req: NextRequest,
   endpoint: string,
   options?: ForwardOptions,
 ) {
   const cookieStore = await cookies();
-  const userData = cookieStore.get('user_data')?.value;
+  const parsedUser = parseUserDataCookie(cookieStore.get('user_data')?.value);
 
-  if (!userData) {
-    return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+  if (!parsedUser) {
+    return NextResponse.json(
+      { message: 'Sesi pengguna tidak ditemukan. Silakan login ulang.' },
+      { status: 401 },
+    );
   }
 
   const normalizedEndpoint = endpoint.startsWith('/')
@@ -32,7 +48,6 @@ export async function forwardToNest(
     : `/${endpoint}`;
 
   try {
-    const parsedUser = JSON.parse(userData);
     const token =
       cookieStore.get('access_token')?.value ||
       cookieStore.get('token')?.value ||
@@ -53,7 +68,8 @@ export async function forwardToNest(
       headers['x-user-id'] = String(parsedUser.id);
     }
     if (parsedUser?.name) {
-      headers['x-user-name'] = String(parsedUser.name);
+      const safeName = String(parsedUser.name).replace(/[^\x20-\x7E]/g, '');
+      if (safeName) headers['x-user-name'] = safeName;
     }
     if (parsedUser?.role) {
       headers['x-user-role'] = String(parsedUser.role);

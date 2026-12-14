@@ -1,11 +1,13 @@
 import type {
   Booking,
   BookingTimelineResponse,
+  CreateUrgentReassignmentPayload,
   FleetUser,
   KeyHandoverLog,
   MaintenanceLog,
   MonthlyReportResponse,
   NotificationItem,
+  RoutineDriverDelegation,
   RoutineSchedule,
   Vehicle,
 } from "@/app/carfleet/types/admin-fleet";
@@ -38,6 +40,7 @@ function extractArray<T>(raw: unknown): T[] {
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/carfleet/fleet${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers || {}),
@@ -49,7 +52,11 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     let message = `Permintaan gagal (${res.status})`;
     try {
       const errBody = await res.json();
-      if (errBody?.message) message = errBody.message;
+      if (errBody?.message) {
+        message = Array.isArray(errBody.message)
+          ? errBody.message.join(", ")
+          : String(errBody.message);
+      }
     } catch {
       // Abaikan jika bukan JSON
     }
@@ -102,7 +109,7 @@ export const fleetApi = {
   deleteVehicle: (id: string) =>
     apiFetch<void>(`/vehicles/${id}`, { method: "DELETE" }),
 
-  // Bookings
+  // Bookings & Urgent Task
   getBookings: async (status?: string) => {
     const q =
       status && status !== "ALL" ? `?status=${encodeURIComponent(status)}` : "";
@@ -162,13 +169,18 @@ export const fleetApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  createUrgentReassignment: (payload: CreateUrgentReassignmentPayload) =>
+    apiFetch<Booking>("/bookings/urgent-reassign", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   // Key Handover Logs
   getKeyLogs: async () =>
     extractArray<KeyHandoverLog>(await apiFetch<unknown>("/key-logs")),
   createKeyLog: (payload: {
     vehicleId: string;
-    referenceType: "BOOKING" | "MAINTENANCE";
+    referenceType: "BOOKING" | "ROUTINE_SCHEDULE" | "MAINTENANCE";
     referenceId: string;
     takerName: string;
     notes?: string;
@@ -203,7 +215,7 @@ export const fleetApi = {
       body: JSON.stringify(payload),
     }),
 
-  // Routine Schedules
+  // Routine Schedules & Pengalihan Tugas
   getRoutines: async () =>
     extractArray<RoutineSchedule>(await apiFetch<unknown>("/routines")),
   createRoutine: (
@@ -223,6 +235,34 @@ export const fleetApi = {
     }),
   deleteRoutine: (id: string) =>
     apiFetch<void>(`/routines/${id}`, { method: "DELETE" }),
+  sendRoutineKeyReminder: (id: string) =>
+    apiFetch<{
+      sent: boolean;
+      recipientName: string;
+      recipientPhone: string;
+      isDelegated: boolean;
+    }>(`/routines/${id}/remind-key`, {
+      method: "POST",
+    }),
+  getRoutineDelegations: async () =>
+    extractArray<RoutineDriverDelegation>(
+      await apiFetch<unknown>("/routines/delegations"),
+    ),
+  createRoutineDelegation: (payload: {
+    routineScheduleId: string;
+    delegateDriverId: string;
+    startDate: string;
+    endDate: string;
+    reason: string;
+  }) =>
+    apiFetch<RoutineDriverDelegation>("/routines/delegations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  cancelRoutineDelegation: (id: string) =>
+    apiFetch<RoutineDriverDelegation>(`/routines/delegations/${id}/cancel`, {
+      method: "PATCH",
+    }),
 
   // Laporan Bulanan
   getMonthlyReport: (params: {
