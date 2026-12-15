@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronsUpDown, Search, UserCheck, X } from "lucide-react";
+import {
+  Check,
+  ChevronsUpDown,
+  ClipboardCheck,
+  Search,
+  UserCheck,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { fleetApi } from "@/app/carfleet/lib/fleet-api";
 import type {
@@ -25,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -123,7 +131,7 @@ function DriverCombobox({
       <PopoverTrigger
         className={cn(
           buttonVariants({ variant: "outline" }),
-          "h-9 w-full justify-between rounded-xl px-3 text-xs font-normal",
+          "h-9 w-full justify-between rounded-xl border-slate-200 bg-white px-3 text-xs font-normal text-slate-900 hover:bg-slate-50",
           !selectedDriver && "text-slate-500",
         )}
       >
@@ -157,17 +165,17 @@ function DriverCombobox({
 
       <PopoverContent
         align="start"
-        className="w-80 overflow-hidden rounded-2xl border border-slate-200 p-0 shadow-lg sm:w-96"
+        className="w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-lg sm:w-96"
       >
         {/* Kotak Pencarian */}
-        <div className="border-b border-slate-100 bg-slate-50/80 p-2.5 space-y-2">
+        <div className="space-y-2 border-b border-slate-100 bg-slate-50 p-2.5">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama, divisi, atau no. HP..."
-              className="h-8 rounded-xl bg-white pl-8 pr-7 text-xs"
+              className="h-8 rounded-xl border-slate-200 bg-white pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400"
             />
             {search && (
               <button
@@ -189,7 +197,7 @@ function DriverCombobox({
                   "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
                   onlyDriverRole
                     ? "bg-indigo-600 text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100",
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100",
                 )}
               >
                 Khusus Driver
@@ -201,7 +209,7 @@ function DriverCombobox({
                   "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
                   !onlyDriverRole
                     ? "bg-indigo-600 text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100",
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100",
                 )}
               >
                 Semua Staff ({safeDrivers.length})
@@ -211,7 +219,7 @@ function DriverCombobox({
         </div>
 
         {/* Daftar Pilihan dengan Scroll Rapi */}
-        <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
+        <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto bg-white">
           <button
             type="button"
             onClick={() => {
@@ -219,8 +227,8 @@ function DriverCombobox({
               setOpen(false);
             }}
             className={cn(
-              "flex w-full items-center justify-between px-3 py-2.5 text-left text-xs transition hover:bg-slate-50",
-              !value && "bg-indigo-50/50 font-semibold text-indigo-700",
+              "flex w-full items-center justify-between px-3 py-2.5 text-left text-xs text-slate-700 transition hover:bg-slate-50",
+              !value && "bg-indigo-50/60 font-semibold text-indigo-700",
             )}
           >
             <span>{emptyOptionLabel}</span>
@@ -349,25 +357,27 @@ export function ApproveBookingDialog({
 
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Setujui Booking {booking?.id}</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-md">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Setujui Booking {booking?.id}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="space-y-1.5">
-            <Label>Pilih Armada</Label>
+            <Label className="text-slate-700">Pilih Armada</Label>
             <Select
               value={vehicleId || null}
               onValueChange={(v) => setVehicleId(v ?? "")}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue placeholder="Pilih unit kendaraan">
                   {selectedVehicle
                     ? `${selectedVehicle.name} (${selectedVehicle.plateNumber})`
                     : "Pilih unit kendaraan"}
                 </SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 {vehicles
                   .filter((v) => v.activeStatus === "ACTIVE")
                   .map((v) => (
@@ -380,7 +390,7 @@ export function ApproveBookingDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Driver</Label>
+            <Label className="text-slate-700">Driver</Label>
             <DriverCombobox
               drivers={safeDrivers}
               value={driverId}
@@ -391,23 +401,28 @@ export function ApproveBookingDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Catatan GA (Opsional)</Label>
+            <Label className="text-slate-700">Catatan GA (Opsional)</Label>
             <Textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Catatan pengalihan unit atau instruksi pengambilan kunci"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting || !vehicleId}
-              className="bg-indigo-600"
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               {submitting ? "Menyimpan..." : "Setujui Booking"}
             </Button>
@@ -456,23 +471,30 @@ export function RejectBookingDialog({
 
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Tolak Booking {booking?.id}</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-md">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Tolak Booking {booking?.id}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Alasan Penolakan *</Label>
+            <Label className="text-slate-700">Alasan Penolakan *</Label>
             <Textarea
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Contoh: Seluruh armada terpakai untuk agenda dinas luar kota"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button type="submit" variant="destructive" disabled={submitting}>
@@ -486,7 +508,7 @@ export function RejectBookingDialog({
 }
 
 /* ============================================================================
- * 3. DIALOG SERAHKAN KUNCI (AUTO-FILL START KM DARI ARMADA)
+ * 3. DIALOG SERAHKAN KUNCI
  * ========================================================================== */
 export function HandoverKeyDialog({
   booking,
@@ -500,30 +522,28 @@ export function HandoverKeyDialog({
   onSuccess: () => void;
 }) {
   const [takerName, setTakerName] = useState("");
-  const [startKm, setStartKm] = useState(0);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (booking) {
-      const v =
-        booking.vehicle || vehicles.find((x) => x.id === booking.vehicleId);
       setTakerName(
         booking.driver?.name || booking.driverName || booking.picName,
       );
-      setStartKm(v?.currentKm || 0);
       setNotes("");
     }
-  }, [booking, vehicles]);
+  }, [booking]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
     setSubmitting(true);
     try {
+      const vehicle =
+        booking.vehicle || vehicles.find((x) => x.id === booking.vehicleId);
       await fleetApi.handoverKeyForBooking(booking.id, {
         takerName: takerName.trim(),
-        startKm: Number(startKm),
+        startKm: Number(vehicle?.currentKm ?? 0),
         notes: notes.trim() || undefined,
       });
       toast.success(`Kunci untuk ${booking.id} diserahkan.`);
@@ -540,48 +560,44 @@ export function HandoverKeyDialog({
 
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Serahkan Kunci — {booking?.id}</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-md">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Serahkan Kunci — {booking?.id}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Nama Penerima Kunci *</Label>
+            <Label className="text-slate-700">Nama Penerima Kunci *</Label>
             <Input
               required
               value={takerName}
               onChange={(e) => setTakerName(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1.5">
-            <Label>KM Awal (Auto-fill Odometer Terakhir) *</Label>
-            <Input
-              required
-              type="number"
-              min={0}
-              value={startKm}
-              onChange={(e) => setStartKm(Number(e.target.value))}
-              className="rounded-xl"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Kelengkapan / Catatan</Label>
+            <Label className="text-slate-700">Kelengkapan / Catatan</Label>
             <Textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="STNK, kartu e-toll, kondisi awal..."
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-purple-600 hover:bg-purple-700"
+              className="bg-purple-600 text-white hover:bg-purple-700"
             >
               {submitting ? "Menyimpan..." : "Konfirmasi Serah Kunci"}
             </Button>
@@ -610,41 +626,89 @@ export function ReturnVehicleDialog({
     ? booking.vehicle || vehicles.find((v) => v.id === booking.vehicleId)
     : null;
 
+  const initialKm = booking?.startKm ?? vehicle?.currentKm ?? 0;
   const maxFuelBar = vehicle?.maxFuelBar ?? 8;
+  const initialFuelBar = Math.min(
+    vehicle?.currentFuelBar ?? Math.ceil(maxFuelBar / 2),
+    maxFuelBar,
+  );
+  const initialEtoll = vehicle?.etollBalance ?? 0;
+  const rawDestination = (
+    (booking as { destination?: string } | null)?.destination ?? ""
+  ).trim();
+  const formattedDestination = rawDestination
+    ? /^ke\s+/i.test(rawDestination)
+      ? rawDestination
+      : `ke ${rawDestination}`
+    : "";
 
   const [endKm, setEndKm] = useState(0);
-  const [currentFuelBar, setCurrentFuelBar] = useState(5);
-  const [fuelCost, setFuelCost] = useState(0);
-  const [remainingEtoll, setRemainingEtoll] = useState(0);
+  const [currentFuelBar, setCurrentFuelBar] = useState(4);
+  const [fuelCostInput, setFuelCostInput] = useState("");
+  const [useEtoll, setUseEtoll] = useState(false);
+  const [usedEtollInput, setUsedEtollInput] = useState("");
+  const [etollTopupInput, setEtollTopupInput] = useState("");
   const [returnCondition, setReturnCondition] = useState(
-    "Baik, bersih, tidak ada kendala.",
+    "Baik, bersih, tidak ada kerusakan.",
   );
   const [returnedBy, setReturnedBy] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (booking) {
+      const nextInitialKm = booking.startKm ?? vehicle?.currentKm ?? 0;
       const nextMax = vehicle?.maxFuelBar ?? 8;
-      setEndKm((booking.startKm || vehicle?.currentKm || 0) + 10);
-      setCurrentFuelBar(
-        Math.min(vehicle?.currentFuelBar ?? Math.ceil(nextMax / 2), nextMax),
+      const nextInitialFuel = Math.min(
+        vehicle?.currentFuelBar ?? Math.ceil(nextMax / 2),
+        nextMax,
       );
-      setFuelCost(0);
-      setRemainingEtoll(vehicle?.etollBalance ?? 0);
+
+      setEndKm(nextInitialKm);
+      setCurrentFuelBar(nextInitialFuel);
+      setFuelCostInput("");
+      setUseEtoll(false);
+      setUsedEtollInput("");
+      setEtollTopupInput("");
+      setReturnCondition("Baik, bersih, tidak ada kerusakan.");
       setReturnedBy(
         booking.driver?.name || booking.driverName || booking.picName,
       );
     }
   }, [booking, vehicle]);
 
+  const fuelBarDiff = Number(currentFuelBar) - initialFuelBar;
+  const parsedUsedEtoll = useEtoll
+    ? Math.max(0, Number(usedEtollInput) || 0)
+    : 0;
+  const parsedEtollTopup = useEtoll
+    ? Math.max(0, Number(etollTopupInput) || 0)
+    : 0;
+  const availableEtollBalance = initialEtoll + parsedEtollTopup;
+  const calculatedRemainingEtoll = useEtoll
+    ? Math.max(0, availableEtollBalance - parsedUsedEtoll)
+    : initialEtoll;
+  const isEtollOverBalance =
+    useEtoll && parsedUsedEtoll > availableEtollBalance;
+
+  const handleToggleUseEtoll = (checked: boolean) => {
+    setUseEtoll(checked);
+    if (!checked) {
+      setUsedEtollInput("");
+      setEtollTopupInput("");
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
-    const minKm = booking.startKm ?? vehicle?.currentKm ?? 0;
-    if (endKm < minKm) {
-      toast.error(`KM akhir tidak boleh lebih kecil dari KM awal (${minKm}).`);
+
+    if (endKm < initialKm) {
+      toast.error(
+        `Kilometer akhir tidak boleh lebih kecil dari KM awal (${initialKm.toLocaleString("id-ID")} km).`,
+      );
       return;
     }
+
     if (currentFuelBar < 0 || currentFuelBar > maxFuelBar) {
       toast.error(
         `Bar BBM akhir harus berada di antara 0 sampai ${maxFuelBar} bar.`,
@@ -652,17 +716,22 @@ export function ReturnVehicleDialog({
       return;
     }
 
+    if (useEtoll && isEtollOverBalance) {
+      toast.error(
+        `Saldo E-Toll yang dipakai (Rp ${parsedUsedEtoll.toLocaleString("id-ID")}) melebihi saldo tersedia (Rp ${availableEtollBalance.toLocaleString("id-ID")}).`,
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const prevBar = vehicle?.currentFuelBar ?? currentFuelBar;
-      const prevEtoll = vehicle?.etollBalance ?? remainingEtoll;
       await fleetApi.returnBookingVehicle(booking.id, {
         endKm: Number(endKm),
         currentFuelBar: Number(currentFuelBar),
-        fuelBarDiff: Number(currentFuelBar) - prevBar,
-        fuelCost: Number(fuelCost) || 0,
-        remainingEtoll: Number(remainingEtoll) || 0,
-        etollCost: Math.max(0, prevEtoll - (Number(remainingEtoll) || 0)),
+        fuelBarDiff,
+        fuelCost: Math.max(0, Number(fuelCostInput) || 0),
+        remainingEtoll: calculatedRemainingEtoll,
+        etollCost: useEtoll ? parsedEtollTopup : 0,
         returnCondition: returnCondition.trim(),
         returnedBy: returnedBy.trim(),
       });
@@ -680,84 +749,269 @@ export function ReturnVehicleDialog({
 
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Pengembalian Armada — {booking?.id}</DialogTitle>
+      <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto rounded-2xl border-slate-200 bg-white p-6 text-slate-900 shadow-xl sm:max-w-2xl">
+        <DialogHeader className="min-w-0 space-y-1 pr-10">
+          <DialogTitle className="flex min-w-0 items-center gap-2 text-base font-bold text-slate-900">
+            <ClipboardCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span className="truncate">
+              Pengembalian Armada — {booking?.id}
+            </span>
+          </DialogTitle>
+          {(formattedDestination || vehicle) && (
+            <p className="truncate text-xs text-slate-500">
+              {formattedDestination}
+              {formattedDestination && vehicle ? " • " : ""}
+              {vehicle ? `${vehicle.name} (${vehicle.plateNumber})` : ""}
+            </p>
+          )}
         </DialogHeader>
-        <form
-          onSubmit={handleSubmit}
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2"
-        >
-          <div className="space-y-1">
-            <Label>
-              KM Akhir (Awal: {booking?.startKm ?? vehicle?.currentKm ?? 0}) *
+
+        {/* Ringkasan Kondisi Awal */}
+        <div className="grid grid-cols-3 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
+          <div className="min-w-0">
+            <span className="block text-[11px] font-medium text-slate-500">
+              KM Awal
+            </span>
+            <span className="mt-0.5 block text-sm font-extrabold text-slate-900">
+              {initialKm.toLocaleString("id-ID")} km
+            </span>
+          </div>
+          <div className="min-w-0">
+            <span className="block text-[11px] font-medium text-slate-500">
+              Bar BBM Awal
+            </span>
+            <span className="mt-0.5 block text-sm font-extrabold text-slate-900">
+              {initialFuelBar} / {maxFuelBar} bar
+            </span>
+          </div>
+          <div className="min-w-0">
+            <span className="block text-[11px] font-medium text-slate-500">
+              Saldo E-Tol Awal
+            </span>
+            <span className="mt-0.5 block text-sm font-extrabold text-slate-900">
+              Rp {initialEtoll.toLocaleString("id-ID")}
+            </span>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          {/* Kilometer Akhir */}
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="adminReturnEndKm"
+              className="text-xs font-semibold text-slate-700"
+            >
+              Kilometer Akhir (endKm) *
             </Label>
             <Input
+              id="adminReturnEndKm"
               required
               type="number"
+              min={initialKm}
               value={endKm}
               onChange={(e) => setEndKm(Number(e.target.value))}
-              className="rounded-xl"
+              className="w-full rounded-xl border-slate-200 bg-white font-bold text-slate-900"
             />
           </div>
-          <div className="space-y-1">
-            <Label>Bar BBM Akhir (0–{maxFuelBar}) *</Label>
+
+          {/* Bar BBM Akhir & Selisih Bar BBM */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <Label
+                htmlFor="adminReturnFuelBar"
+                className="text-xs font-semibold text-slate-700"
+              >
+                Bar BBM Akhir (Skala 0–{maxFuelBar}) *
+              </Label>
+              <Input
+                id="adminReturnFuelBar"
+                required
+                type="number"
+                min={0}
+                max={maxFuelBar}
+                value={currentFuelBar}
+                onChange={(e) => setCurrentFuelBar(Number(e.target.value))}
+                className="w-full rounded-xl border-slate-200 bg-white font-bold text-slate-900"
+              />
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <Label
+                htmlFor="adminReturnFuelDiff"
+                className="text-xs font-semibold text-slate-700"
+              >
+                Selisih Bar BBM (bar) *
+              </Label>
+              <Input
+                id="adminReturnFuelDiff"
+                readOnly
+                value={
+                  fuelBarDiff > 0 ? `+${fuelBarDiff}` : String(fuelBarDiff)
+                }
+                className="w-full rounded-xl border-slate-200 bg-slate-100 font-bold text-slate-900"
+              />
+              <p className="text-[11px] leading-snug text-slate-500">
+                Negatif jika berkurang (cth: -2), positif jika bertambah (cth:
+                +2).
+              </p>
+            </div>
+          </div>
+
+          {/* Biaya Pengisian BBM */}
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="adminReturnFuelCost"
+              className="text-xs font-semibold text-slate-700"
+            >
+              Biaya Pengisian BBM (Rp){" "}
+              <span className="font-normal text-slate-400">
+                (boleh dikosongkan)
+              </span>
+            </Label>
             <Input
-              required
+              id="adminReturnFuelCost"
               type="number"
               min={0}
-              max={maxFuelBar}
-              value={currentFuelBar}
-              onChange={(e) => setCurrentFuelBar(Number(e.target.value))}
-              className="rounded-xl"
+              value={fuelCostInput}
+              onChange={(e) => setFuelCostInput(e.target.value)}
+              placeholder="Kosongkan jika tidak mengisi BBM"
+              className="w-full rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
-          <div className="space-y-1">
-            <Label>Biaya Pengisian BBM (Rp)</Label>
-            <Input
-              type="number"
-              min={0}
-              value={fuelCost}
-              onChange={(e) => setFuelCost(Number(e.target.value))}
-              className="rounded-xl"
-            />
+
+          {/* Toggle Menggunakan E-Toll */}
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <Label
+                  htmlFor="adminUseEtoll"
+                  className="cursor-pointer text-xs font-bold text-slate-900"
+                >
+                  Menggunakan E-Toll
+                </Label>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Aktifkan jika perjalanan menggunakan kartu e-toll kendaraan.
+                </p>
+              </div>
+              <Switch
+                id="adminUseEtoll"
+                checked={useEtoll}
+                onCheckedChange={handleToggleUseEtoll}
+                className="shrink-0 border border-slate-300 shadow-xs data-[checked]:border-emerald-600 data-[checked]:bg-emerald-600 data-[state=checked]:border-emerald-600 data-[state=checked]:bg-emerald-600 data-[unchecked]:bg-slate-300 data-[state=unchecked]:bg-slate-300 [&_[data-slot=switch-thumb]]:bg-white [&>span]:bg-white [&>span]:shadow-sm"
+              />
+            </div>
+
+            {useEtoll && (
+              <div className="space-y-3 border-t border-slate-200 pt-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label
+                      htmlFor="adminUsedEtoll"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Saldo E-Tol yang Dipakai (Rp) *
+                    </Label>
+                    <Input
+                      id="adminUsedEtoll"
+                      required={useEtoll}
+                      type="number"
+                      min={0}
+                      value={usedEtollInput}
+                      onChange={(e) => setUsedEtollInput(e.target.value)}
+                      placeholder="Contoh: 25000"
+                      className="w-full rounded-xl border-slate-200 bg-white font-semibold text-slate-900 placeholder:text-slate-400"
+                    />
+                  </div>
+
+                  <div className="min-w-0 space-y-1.5">
+                    <Label
+                      htmlFor="adminTopupEtoll"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Biaya Pengisian E-Tol (Rp){" "}
+                      <span className="font-normal text-slate-400">
+                        (opsional)
+                      </span>
+                    </Label>
+                    <Input
+                      id="adminTopupEtoll"
+                      type="number"
+                      min={0}
+                      value={etollTopupInput}
+                      onChange={(e) => setEtollTopupInput(e.target.value)}
+                      placeholder="Kosongkan jika tidak isi"
+                      className="w-full rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px]",
+                    isEtollOverBalance
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-800",
+                  )}
+                >
+                  <span>
+                    Sisa E-Tol Akhir (Saldo Sebelum{" "}
+                    {parsedEtollTopup > 0 ? "+ Pengisian " : ""}- Dipakai):
+                  </span>
+                  <strong className="text-xs font-extrabold">
+                    Rp {calculatedRemainingEtoll.toLocaleString("id-ID")}
+                  </strong>
+                </div>
+              </div>
+            )}
           </div>
-          <div className="space-y-1">
-            <Label>Sisa Saldo E-Toll (Rp)</Label>
+
+          {/* Dikembalikan Oleh & Kondisi Terakhir */}
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="adminReturnedBy"
+              className="text-xs font-semibold text-slate-700"
+            >
+              Dikembalikan Oleh *
+            </Label>
             <Input
-              type="number"
-              min={0}
-              value={remainingEtoll}
-              onChange={(e) => setRemainingEtoll(Number(e.target.value))}
-              className="rounded-xl"
-            />
-          </div>
-          <div className="space-y-1 sm:col-span-2">
-            <Label>Dikembalikan Oleh *</Label>
-            <Input
+              id="adminReturnedBy"
               required
               value={returnedBy}
               onChange={(e) => setReturnedBy(e.target.value)}
-              className="rounded-xl"
+              className="w-full rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
-          <div className="space-y-1 sm:col-span-2">
-            <Label>Kondisi Kendaraan *</Label>
+
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="adminReturnCondition"
+              className="text-xs font-semibold text-slate-700"
+            >
+              Kondisi Terakhir Kendaraan *
+            </Label>
             <Textarea
+              id="adminReturnCondition"
               required
+              rows={2}
               value={returnCondition}
               onChange={(e) => setReturnCondition(e.target.value)}
-              className="rounded-xl"
+              className="w-full rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
-          <DialogFooter className="sm:col-span-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>
+
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="rounded-xl border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
-              disabled={submitting}
-              className="bg-emerald-600 hover:bg-emerald-700"
+              disabled={submitting || isEtollOverBalance}
+              className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
             >
               {submitting ? "Menyimpan..." : "Selesaikan & Terima Unit"}
             </Button>
@@ -824,39 +1078,46 @@ export function ExtendBookingDialog({
 
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Admin Override Perpanjang — {booking?.id}</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-md">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Admin Override Perpanjang — {booking?.id}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Batas Waktu Baru *</Label>
+            <Label className="text-slate-700">Batas Waktu Baru *</Label>
             <Input
               required
               type="datetime-local"
               value={newEndAt}
               onChange={(e) => setNewEndAt(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Alasan Perpanjangan *</Label>
+            <Label className="text-slate-700">Alasan Perpanjangan *</Label>
             <Textarea
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Contoh: Rapat di Dinas Pendidikan mundur 2 jam"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-amber-600 hover:bg-amber-700"
+              className="bg-amber-600 text-white hover:bg-amber-700"
             >
               {submitting ? "Menyimpan..." : "Simpan Perpanjangan"}
             </Button>
@@ -971,9 +1232,9 @@ export function VehicleFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-lg">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
             {vehicle ? "Edit Armada" : "Tambah Armada Baru"}
           </DialogTitle>
         </DialogHeader>
@@ -982,27 +1243,27 @@ export function VehicleFormDialog({
           className="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >
           <div className="space-y-1">
-            <Label>Nama Kendaraan *</Label>
+            <Label className="text-slate-700">Nama Kendaraan *</Label>
             <Input
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Toyota Innova Zenix"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <div className="space-y-1">
-            <Label>Nomor Polisi *</Label>
+            <Label className="text-slate-700">Nomor Polisi *</Label>
             <Input
               required
               value={plateNumber}
               onChange={(e) => setPlateNumber(e.target.value)}
               placeholder="BK 1234 AB"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <div className="space-y-1">
-            <Label>Tipe</Label>
+            <Label className="text-slate-700">Tipe</Label>
             <Select
               value={type}
               onValueChange={(v) => {
@@ -1017,10 +1278,10 @@ export function VehicleFormDialog({
                 }
               }}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue>{type}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 <SelectItem value="MOBIL">MOBIL</SelectItem>
                 <SelectItem value="BUS">BUS</SelectItem>
                 <SelectItem value="MOTOR">MOTOR</SelectItem>
@@ -1028,30 +1289,30 @@ export function VehicleFormDialog({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Kapasitas Kursi *</Label>
+            <Label className="text-slate-700">Kapasitas Kursi *</Label>
             <Input
               required
               type="number"
               min={1}
               value={capacity}
               onChange={(e) => setCapacity(Number(e.target.value))}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Odometer (KM)</Label>
+              <Label className="text-slate-700">Odometer (KM)</Label>
               <Input
                 type="number"
                 min={0}
                 value={currentKm}
                 onChange={(e) => setCurrentKm(Number(e.target.value))}
-                className="rounded-xl"
+                className="rounded-xl border-slate-200 bg-white text-slate-900"
               />
             </div>
             <div className="space-y-1">
-              <Label>Maksimal Bar BBM *</Label>
+              <Label className="text-slate-700">Maksimal Bar BBM *</Label>
               <Input
                 required
                 type="number"
@@ -1068,44 +1329,46 @@ export function VehicleFormDialog({
                     setCurrentFuelBar(nextMax);
                   }
                 }}
-                className="rounded-xl"
+                className="rounded-xl border-slate-200 bg-white text-slate-900"
               />
             </div>
             <div className="space-y-1">
-              <Label>BBM Saat Ini (0–{maxFuelBar} Bar)</Label>
+              <Label className="text-slate-700">
+                BBM Saat Ini (0–{maxFuelBar} Bar)
+              </Label>
               <Input
                 type="number"
                 min={0}
                 max={maxFuelBar}
                 value={currentFuelBar}
                 onChange={(e) => setCurrentFuelBar(Number(e.target.value))}
-                className="rounded-xl"
+                className="rounded-xl border-slate-200 bg-white text-slate-900"
               />
             </div>
             <div className="space-y-1">
-              <Label>Saldo E-Toll (Rp)</Label>
+              <Label className="text-slate-700">Saldo E-Toll (Rp)</Label>
               <Input
                 type="number"
                 min={0}
                 value={etollBalance}
                 onChange={(e) => setEtollBalance(Number(e.target.value))}
-                className="rounded-xl"
+                className="rounded-xl border-slate-200 bg-white text-slate-900"
               />
             </div>
           </div>
 
           <div className="space-y-1">
-            <Label>Status Aktif</Label>
+            <Label className="text-slate-700">Status Aktif</Label>
             <Select
               value={activeStatus}
               onValueChange={(v) => {
                 if (v) setActiveStatus(v as VehicleActiveStatus);
               }}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue>{activeStatus}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 <SelectItem value="ACTIVE">ACTIVE</SelectItem>
                 <SelectItem value="MAINTENANCE">MAINTENANCE</SelectItem>
                 <SelectItem value="NON_ACTIVE">NON_ACTIVE</SelectItem>
@@ -1113,31 +1376,36 @@ export function VehicleFormDialog({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Status Aktivitas</Label>
+            <Label className="text-slate-700">Status Aktivitas</Label>
             <Select
               value={activityStatus}
               onValueChange={(v) => {
                 if (v) setActivityStatus(v as VehicleActivityStatus);
               }}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue>{activityStatus}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 <SelectItem value="AVAILABLE">AVAILABLE</SelectItem>
                 <SelectItem value="IN_USE">IN_USE</SelectItem>
                 <SelectItem value="SHUTTLE_BUS">SHUTTLE_BUS</SelectItem>
               </SelectContent>
             </Select>
           </div>
-          <DialogFooter className="sm:col-span-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>
+          <DialogFooter className="pt-2 sm:col-span-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-indigo-600"
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               {submitting ? "Menyimpan..." : "Simpan Armada"}
             </Button>
@@ -1224,16 +1492,18 @@ export function MaintenanceFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Jadwalkan Maintenance Armada</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-lg">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Jadwalkan Maintenance Armada
+          </DialogTitle>
         </DialogHeader>
         <form
           onSubmit={handleSubmit}
           className="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >
           <div className="space-y-1">
-            <Label>Armada *</Label>
+            <Label className="text-slate-700">Armada *</Label>
             <Select
               value={vehicleId || null}
               onValueChange={(val) => {
@@ -1243,14 +1513,14 @@ export function MaintenanceFormDialog({
                 if (v) setKilometer(v.currentKm);
               }}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue placeholder="Pilih armada">
                   {selectedVehicle
                     ? `${selectedVehicle.name} (${selectedVehicle.plateNumber})`
                     : "Pilih armada"}
                 </SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 {vehicles.map((v) => (
                   <SelectItem key={v.id} value={v.id}>
                     {v.name} ({v.plateNumber})
@@ -1260,17 +1530,17 @@ export function MaintenanceFormDialog({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Kategori *</Label>
+            <Label className="text-slate-700">Kategori *</Label>
             <Select
               value={type}
               onValueChange={(v) => {
                 if (v) setType(v as MaintenanceType);
               }}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue>{type}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 <SelectItem value="SERVIS">SERVIS</SelectItem>
                 <SelectItem value="PERBAIKAN">PERBAIKAN</SelectItem>
                 <SelectItem value="PAJAK_KIR">PAJAK_KIR</SelectItem>
@@ -1278,37 +1548,37 @@ export function MaintenanceFormDialog({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Mulai *</Label>
+            <Label className="text-slate-700">Mulai *</Label>
             <Input
               required
               type="datetime-local"
               value={startAt}
               onChange={(e) => setStartAt(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1">
-            <Label>Estimasi Selesai *</Label>
+            <Label className="text-slate-700">Estimasi Selesai *</Label>
             <Input
               required
               type="datetime-local"
               value={endAt}
               onChange={(e) => setEndAt(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1 sm:col-span-2">
-            <Label>Jenis Pengerjaan *</Label>
+            <Label className="text-slate-700">Jenis Pengerjaan *</Label>
             <Input
               required
               value={repairType}
               onChange={(e) => setRepairType(e.target.value)}
               placeholder="Contoh: Servis 40.000 KM & Ganti Oli"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <div className="space-y-1">
-            <Label>Driver Pengantar</Label>
+            <Label className="text-slate-700">Driver Pengantar</Label>
             <DriverCombobox
               drivers={drivers}
               value={driverId}
@@ -1321,31 +1591,36 @@ export function MaintenanceFormDialog({
             />
           </div>
           <div className="space-y-1">
-            <Label>Estimasi Biaya (Rp)</Label>
+            <Label className="text-slate-700">Estimasi Biaya (Rp)</Label>
             <Input
               type="number"
               min={0}
               value={cost}
               onChange={(e) => setCost(Number(e.target.value))}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1 sm:col-span-2">
-            <Label>Keterangan</Label>
+            <Label className="text-slate-700">Keterangan</Label>
             <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
-          <DialogFooter className="sm:col-span-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>
+          <DialogFooter className="pt-2 sm:col-span-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-indigo-600"
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               {submitting ? "Menyimpan..." : "Simpan Jadwal"}
             </Button>
@@ -1411,25 +1686,27 @@ export function CreateKeyLogDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Catat Serah Terima Kunci</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-md">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Catat Serah Terima Kunci
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-1">
-            <Label>Armada *</Label>
+            <Label className="text-slate-700">Armada *</Label>
             <Select
               value={vehicleId || null}
               onValueChange={(v) => setVehicleId(v ?? "")}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue placeholder="Pilih armada">
                   {selectedVehicle
                     ? `${selectedVehicle.name} (${selectedVehicle.plateNumber})`
                     : "Pilih armada"}
                 </SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 {vehicles.map((v) => (
                   <SelectItem key={v.id} value={v.id}>
                     {v.name} ({v.plateNumber})
@@ -1439,31 +1716,31 @@ export function CreateKeyLogDialog({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Jenis Referensi *</Label>
+            <Label className="text-slate-700">Jenis Referensi *</Label>
             <Select
               value={referenceType}
               onValueChange={(v) => {
                 if (v) setReferenceType(v as "BOOKING" | "MAINTENANCE");
               }}
             >
-              <SelectTrigger className="w-full rounded-xl">
+              <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                 <SelectValue>{referenceType}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="border-slate-200 bg-white text-slate-900">
                 <SelectItem value="BOOKING">BOOKING</SelectItem>
                 <SelectItem value="MAINTENANCE">MAINTENANCE</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>ID Referensi *</Label>
+            <Label className="text-slate-700">ID Referensi *</Label>
             <Input
               required
               list="ref-suggestions"
               value={referenceId}
               onChange={(e) => setReferenceId(e.target.value)}
               placeholder="Pilih atau ketik ID Booking / Maintenance"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
             <datalist id="ref-suggestions">
               {referenceType === "BOOKING"
@@ -1472,30 +1749,35 @@ export function CreateKeyLogDialog({
             </datalist>
           </div>
           <div className="space-y-1">
-            <Label>Nama Pengambil Kunci *</Label>
+            <Label className="text-slate-700">Nama Pengambil Kunci *</Label>
             <Input
               required
               value={takerName}
               onChange={(e) => setTakerName(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1">
-            <Label>Catatan</Label>
+            <Label className="text-slate-700">Catatan</Label>
             <Textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-indigo-600"
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               {submitting ? "Menyimpan..." : "Simpan Log"}
             </Button>
@@ -1550,37 +1832,46 @@ export function ReturnKeyLogDialog({
 
   return (
     <Dialog open={Boolean(keyLog)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Terima Pengembalian Kunci</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-md">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Terima Pengembalian Kunci
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-1">
-            <Label>Dikembalikan Oleh *</Label>
+            <Label className="text-slate-700">Dikembalikan Oleh *</Label>
             <Input
               required
               value={returnedBy}
               onChange={(e) => setReturnedBy(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <div className="space-y-1">
-            <Label>Kondisi Kunci &amp; Kelengkapan *</Label>
+            <Label className="text-slate-700">
+              Kondisi Kunci &amp; Kelengkapan *
+            </Label>
             <Textarea
               required
               value={returnCondition}
               onChange={(e) => setReturnCondition(e.target.value)}
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900"
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-emerald-600 hover:bg-emerald-700"
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
             >
               {submitting ? "Menyimpan..." : "Konfirmasi Terima"}
             </Button>
@@ -1680,46 +1971,48 @@ export function RoutineFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Tambah Jadwal Rutin / Shuttle</DialogTitle>
+      <DialogContent className="rounded-2xl border-slate-200 bg-white text-slate-900 sm:max-w-lg">
+        <DialogHeader className="min-w-0 pr-10">
+          <DialogTitle className="truncate text-slate-900">
+            Tambah Jadwal Rutin / Shuttle
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-1">
-            <Label>Nama Jadwal *</Label>
+            <Label className="text-slate-700">Nama Jadwal *</Label>
             <Input
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Shuttle Pagi Karyawan"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <div className="space-y-1">
-            <Label>Rute Perjalanan *</Label>
+            <Label className="text-slate-700">Rute Perjalanan *</Label>
             <Input
               required
               value={route}
               onChange={(e) => setRoute(e.target.value)}
               placeholder="Ringroad → Gatot Subroto → Kantor Pusat"
-              className="rounded-xl"
+              className="rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
             />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Armada *</Label>
+              <Label className="text-slate-700">Armada *</Label>
               <Select
                 value={vehicleId || null}
                 onValueChange={(v) => setVehicleId(v ?? "")}
               >
-                <SelectTrigger className="w-full rounded-xl">
+                <SelectTrigger className="w-full rounded-xl border-slate-200 bg-white text-slate-900">
                   <SelectValue placeholder="Pilih armada">
                     {selectedVehicle
                       ? `${selectedVehicle.name} (${selectedVehicle.plateNumber})`
                       : "Pilih armada"}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="border-slate-200 bg-white text-slate-900">
                   {vehicles.map((v) => (
                     <SelectItem key={v.id} value={v.id}>
                       {v.name} ({v.plateNumber})
@@ -1729,7 +2022,7 @@ export function RoutineFormDialog({
               </Select>
             </div>
             <div className="space-y-1">
-              <Label>Driver</Label>
+              <Label className="text-slate-700">Driver</Label>
               <DriverCombobox
                 drivers={drivers}
                 value={userId}
@@ -1739,33 +2032,33 @@ export function RoutineFormDialog({
               />
             </div>
             <div className="space-y-1">
-              <Label>Jam Mulai *</Label>
+              <Label className="text-slate-700">Jam Mulai *</Label>
               <Input
                 required
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
-                className="rounded-xl"
+                className="rounded-xl border-slate-200 bg-white text-slate-900"
               />
             </div>
             <div className="space-y-1">
-              <Label>Jam Selesai *</Label>
+              <Label className="text-slate-700">Jam Selesai *</Label>
               <Input
                 required
                 type="time"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
-                className="rounded-xl"
+                className="rounded-xl border-slate-200 bg-white text-slate-900"
               />
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label>Hari Aktif *</Label>
+            <Label className="text-slate-700">Hari Aktif *</Label>
             <div className="flex flex-wrap gap-3 pt-1">
               {DAYS.map((d) => (
                 <label
                   key={d.id}
-                  className="flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+                  className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700"
                 >
                   <Checkbox
                     checked={activeDays.includes(d.id)}
@@ -1777,13 +2070,18 @@ export function RoutineFormDialog({
             </div>
           </div>
           <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-indigo-600"
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               {submitting ? "Menyimpan..." : "Simpan Jadwal"}
             </Button>
