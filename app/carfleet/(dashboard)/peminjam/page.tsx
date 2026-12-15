@@ -7,7 +7,6 @@ import { useVehicleAvailability } from "@/app/carfleet/hooks/fleet/use-vehicle-a
 import { useVehicles } from "@/app/carfleet/hooks/fleet/use-vehicles";
 import {
   computeDayAvailability,
-  formatDateKey,
   formatMonthParam,
 } from "@/app/carfleet/lib/fleet-calendar";
 import { TimeSlot } from "@/app/carfleet/types/fleet";
@@ -25,9 +24,7 @@ export default function PeminjamBookingPage() {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
-  const [selectedDate, setSelectedDate] = useState<string>(() =>
-    formatDateKey(new Date()),
-  );
+  const [selectedDate, setSelectedDate] = useState<string>("");
   const [startTime, setStartTime] = useState("08:00");
   const [endTime, setEndTime] = useState("12:00");
 
@@ -59,7 +56,7 @@ export default function PeminjamBookingPage() {
   );
 
   const selectedDayAvailability = useMemo(() => {
-    if (!selectedVehicleId) return null;
+    if (!selectedVehicleId || !selectedDate) return null;
     return computeDayAvailability(selectedDate, intervals);
   }, [selectedVehicleId, selectedDate, intervals]);
 
