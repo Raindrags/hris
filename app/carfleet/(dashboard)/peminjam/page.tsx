@@ -7,10 +7,20 @@ import { useVehicleAvailability } from "@/app/carfleet/hooks/fleet/use-vehicle-a
 import { useVehicles } from "@/app/carfleet/hooks/fleet/use-vehicles";
 import {
   computeDayAvailability,
+  formatDateKey,
   formatMonthParam,
 } from "@/app/carfleet/lib/fleet-calendar";
 import { TimeSlot } from "@/app/carfleet/types/fleet";
 import { useEffect, useMemo, useState } from "react";
+
+function getNextRoundedTime(now: Date): string {
+  const totalMinutes = now.getHours() * 60 + now.getMinutes();
+  const rounded = Math.ceil((totalMinutes + 5) / 30) * 30;
+  const clamped = Math.min(rounded, 23 * 60 + 30);
+  const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const mm = String(clamped % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
 
 export default function PeminjamBookingPage() {
   const { vehicles, isLoading: isLoadingVehicles } = useVehicles();
@@ -60,7 +70,54 @@ export default function PeminjamBookingPage() {
     return computeDayAvailability(selectedDate, intervals);
   }, [selectedVehicleId, selectedDate, intervals]);
 
+  const handleChangeMonth = (nextMonth: Date) => {
+    const now = new Date();
+    const minMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const normalizedNext = new Date(
+      nextMonth.getFullYear(),
+      nextMonth.getMonth(),
+      1,
+    );
+    if (normalizedNext < minMonth) return;
+    setCurrentMonth(normalizedNext);
+  };
+
+  const handleSelectDate = (dateKey: string) => {
+    const now = new Date();
+    const todayKey = formatDateKey(now);
+    if (!dateKey || dateKey < todayKey) return;
+
+    setSelectedDate(dateKey);
+
+    // Jika memilih hari ini dan jam berangkat default sudah terlewat, sesuaikan otomatis
+    if (dateKey === todayKey) {
+      const startMs = new Date(`${dateKey}T${startTime}:00`).getTime();
+      if (startMs < now.getTime()) {
+        const nextStart = getNextRoundedTime(now);
+        setStartTime(nextStart);
+        if (endTime <= nextStart) {
+          const [hh] = nextStart.split(":").map(Number);
+          const nextEndHour = Math.min(23, hh + 2);
+          setEndTime(`${String(nextEndHour).padStart(2, "0")}:00`);
+        }
+      }
+    }
+  };
+
   const handleSelectFreeSlot = (slot: TimeSlot) => {
+    const now = new Date();
+    const todayKey = formatDateKey(now);
+
+    if (selectedDate === todayKey) {
+      const slotStartMs = new Date(`${selectedDate}T${slot.start}:00`).getTime();
+      if (slotStartMs < now.getTime()) {
+        const nextStart = getNextRoundedTime(now);
+        setStartTime(nextStart < slot.end ? nextStart : slot.start);
+        setEndTime(slot.end);
+        return;
+      }
+    }
+
     setStartTime(slot.start);
     setEndTime(slot.end);
   };
@@ -77,9 +134,9 @@ export default function PeminjamBookingPage() {
       <AvailabilityCalendar
         selectedVehicle={selectedVehicle}
         currentMonth={currentMonth}
-        onChangeMonth={setCurrentMonth}
+        onChangeMonth={handleChangeMonth}
         selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
+        onSelectDate={handleSelectDate}
         intervals={intervals}
         isLoading={isLoadingCalendar}
         startTime={startTime}

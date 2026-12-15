@@ -610,6 +610,8 @@ export function ReturnVehicleDialog({
     ? booking.vehicle || vehicles.find((v) => v.id === booking.vehicleId)
     : null;
 
+  const maxFuelBar = vehicle?.maxFuelBar ?? 8;
+
   const [endKm, setEndKm] = useState(0);
   const [currentFuelBar, setCurrentFuelBar] = useState(5);
   const [fuelCost, setFuelCost] = useState(0);
@@ -622,8 +624,11 @@ export function ReturnVehicleDialog({
 
   useEffect(() => {
     if (booking) {
+      const nextMax = vehicle?.maxFuelBar ?? 8;
       setEndKm((booking.startKm || vehicle?.currentKm || 0) + 10);
-      setCurrentFuelBar(vehicle?.currentFuelBar ?? 5);
+      setCurrentFuelBar(
+        Math.min(vehicle?.currentFuelBar ?? Math.ceil(nextMax / 2), nextMax),
+      );
       setFuelCost(0);
       setRemainingEtoll(vehicle?.etollBalance ?? 0);
       setReturnedBy(
@@ -638,6 +643,12 @@ export function ReturnVehicleDialog({
     const minKm = booking.startKm ?? vehicle?.currentKm ?? 0;
     if (endKm < minKm) {
       toast.error(`KM akhir tidak boleh lebih kecil dari KM awal (${minKm}).`);
+      return;
+    }
+    if (currentFuelBar < 0 || currentFuelBar > maxFuelBar) {
+      toast.error(
+        `Bar BBM akhir harus berada di antara 0 sampai ${maxFuelBar} bar.`,
+      );
       return;
     }
 
@@ -690,12 +701,12 @@ export function ReturnVehicleDialog({
             />
           </div>
           <div className="space-y-1">
-            <Label>Bar BBM Akhir (0–8) *</Label>
+            <Label>Bar BBM Akhir (0–{maxFuelBar}) *</Label>
             <Input
               required
               type="number"
               min={0}
-              max={8}
+              max={maxFuelBar}
               value={currentFuelBar}
               onChange={(e) => setCurrentFuelBar(Number(e.target.value))}
               className="rounded-xl"
@@ -875,6 +886,7 @@ export function VehicleFormDialog({
   const [type, setType] = useState<VehicleType>("MOBIL");
   const [capacity, setCapacity] = useState(7);
   const [currentKm, setCurrentKm] = useState(0);
+  const [maxFuelBar, setMaxFuelBar] = useState(8);
   const [currentFuelBar, setCurrentFuelBar] = useState(6);
   const [etollBalance, setEtollBalance] = useState(0);
   const [activeStatus, setActiveStatus] =
@@ -885,12 +897,16 @@ export function VehicleFormDialog({
 
   useEffect(() => {
     if (vehicle) {
+      const initialMax = vehicle.maxFuelBar ?? 8;
       setName(vehicle.name);
       setPlateNumber(vehicle.plateNumber);
       setType(vehicle.type);
       setCapacity(vehicle.capacity);
       setCurrentKm(vehicle.currentKm ?? 0);
-      setCurrentFuelBar(vehicle.currentFuelBar ?? 6);
+      setMaxFuelBar(initialMax);
+      setCurrentFuelBar(
+        Math.min(vehicle.currentFuelBar ?? initialMax, initialMax),
+      );
       setEtollBalance(vehicle.etollBalance ?? 0);
       setActiveStatus(vehicle.activeStatus);
       setActivityStatus(vehicle.activityStatus);
@@ -900,6 +916,7 @@ export function VehicleFormDialog({
       setType("MOBIL");
       setCapacity(7);
       setCurrentKm(0);
+      setMaxFuelBar(8);
       setCurrentFuelBar(6);
       setEtollBalance(0);
       setActiveStatus("ACTIVE");
@@ -909,6 +926,16 @@ export function VehicleFormDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedMaxFuel = Math.max(1, Number(maxFuelBar) || 8);
+    const normalizedCurrentFuel = Math.max(0, Number(currentFuelBar) || 0);
+
+    if (normalizedCurrentFuel > normalizedMaxFuel) {
+      toast.error(
+        `Bar BBM saat ini (${normalizedCurrentFuel}) tidak boleh melebihi batas maksimal (${normalizedMaxFuel} bar).`,
+      );
+      return;
+    }
+
     setSubmitting(true);
     const payload = {
       name: name.trim(),
@@ -916,7 +943,8 @@ export function VehicleFormDialog({
       type,
       capacity: Number(capacity),
       currentKm: Number(currentKm),
-      currentFuelBar: Number(currentFuelBar),
+      maxFuelBar: normalizedMaxFuel,
+      currentFuelBar: normalizedCurrentFuel,
       etollBalance: Number(etollBalance),
       activeStatus,
       activityStatus,
@@ -978,7 +1006,15 @@ export function VehicleFormDialog({
             <Select
               value={type}
               onValueChange={(v) => {
-                if (v) setType(v as VehicleType);
+                if (!v) return;
+                const nextType = v as VehicleType;
+                setType(nextType);
+                if (!vehicle) {
+                  const suggestedMax =
+                    nextType === "MOTOR" ? 4 : nextType === "BUS" ? 10 : 8;
+                  setMaxFuelBar(suggestedMax);
+                  setCurrentFuelBar((prev) => Math.min(prev, suggestedMax));
+                }
               }}
             >
               <SelectTrigger className="w-full rounded-xl">
@@ -1003,7 +1039,7 @@ export function VehicleFormDialog({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-2">
             <div className="space-y-1">
               <Label>Odometer (KM)</Label>
               <Input
@@ -1015,11 +1051,32 @@ export function VehicleFormDialog({
               />
             </div>
             <div className="space-y-1">
-              <Label>BBM (0–8 Bar)</Label>
+              <Label>Maksimal Bar BBM *</Label>
+              <Input
+                required
+                type="number"
+                min={1}
+                max={20}
+                value={maxFuelBar}
+                onChange={(e) => {
+                  const nextMax = Math.max(
+                    1,
+                    Math.min(20, Number(e.target.value) || 1),
+                  );
+                  setMaxFuelBar(nextMax);
+                  if (currentFuelBar > nextMax) {
+                    setCurrentFuelBar(nextMax);
+                  }
+                }}
+                className="rounded-xl"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>BBM Saat Ini (0–{maxFuelBar} Bar)</Label>
               <Input
                 type="number"
                 min={0}
-                max={8}
+                max={maxFuelBar}
                 value={currentFuelBar}
                 onChange={(e) => setCurrentFuelBar(Number(e.target.value))}
                 className="rounded-xl"

@@ -75,6 +75,14 @@ const USER_STORAGE_KEYS = [
   "user",
 ];
 
+function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function extractUserRecord(rawObj: unknown): Record<string, unknown> | null {
   if (!rawObj || typeof rawObj !== "object") return null;
   const record = rawObj as Record<string, unknown>;
@@ -209,7 +217,6 @@ function readExplicitStorageUser(
         const parsed = parseUserFromObject(JSON.parse(raw));
         if (!parsed) continue;
 
-        // Tolak cache storage jika tidak cocok dengan ID/email pada token JWT aktif
         if (tokenClaims?.id && parsed.id && parsed.id !== tokenClaims.id) {
           continue;
         }
@@ -273,7 +280,6 @@ export function BookingForm({
   const [allowRideShare, setAllowRideShare] = useState(true);
   const [notes, setNotes] = useState("");
 
-  // Sinkronkan user aktif dengan urutan prioritas: Prop -> JWT Token -> Endpoint Sesi -> Storage Terverifikasi
   const syncCurrentUser = useCallback(async () => {
     if (currentUser?.name) {
       setLoggedInUser(currentUser);
@@ -295,7 +301,6 @@ export function BookingForm({
       }
     }
 
-    // Cek endpoint sesi aktif menggunakan cookie maupun Bearer token
     const sessionEndpoints = [
       "/api/auth/me",
       "/api/carfleet/auth/me",
@@ -331,7 +336,6 @@ export function BookingForm({
     }
   }, [currentUser]);
 
-  // Ambil daftar seluruh pegawai untuk dropdown pengemudi & pencocokan identitas akun login
   const loadEmployeesFromFleetApi = useCallback(async () => {
     const api = fleetApi as unknown as {
       getUsers?: () => Promise<unknown>;
@@ -356,7 +360,6 @@ export function BookingForm({
         }
       }
 
-      // Ambil seluruh user dari endpoint /users (tanpa filter role=DRIVER)
       const res = await fetch("/api/carfleet/fleet/users", {
         cache: "no-store",
         credentials: "include",
@@ -407,7 +410,6 @@ export function BookingForm({
     setReturnDate(selectedDate);
   }, [selectedDate]);
 
-  // Gabungkan daftar pegawai dari API dan prop drivers tanpa duplikasi
   const employeeList = useMemo(() => {
     const map = new Map<string, FleetUser>();
     for (const item of [...fetchedEmployees, ...drivers]) {
@@ -420,7 +422,6 @@ export function BookingForm({
     );
   }, [fetchedEmployees, drivers]);
 
-  // Cocokkan user login / klaim JWT dengan data pegawai di database
   const matchedLoggedInEmployee = useMemo(() => {
     const targetId = loggedInUser?.id || tokenIdentity?.id;
     const targetEmail = (
@@ -446,7 +447,11 @@ export function BookingForm({
     );
   }, [employeeList, loggedInUser, tokenIdentity]);
 
+  const todayKey = getTodayDateKey();
+  const minAllowedReturnDate =
+    selectedDate && selectedDate >= todayKey ? selectedDate : todayKey;
   const effectiveReturnDate = returnDate || selectedDate;
+
   const borrowerId =
     matchedLoggedInEmployee?.id || loggedInUser?.id || tokenIdentity?.id;
   const borrowerName =
@@ -460,7 +465,6 @@ export function BookingForm({
     tokenIdentity?.phone ||
     undefined;
 
-  // Daftar pegawai untuk pilihan "Pengemudi Lain"
   const filteredOtherEmployees = useMemo(() => {
     const keyword = employeeSearch.trim().toLowerCase();
 
@@ -518,6 +522,17 @@ export function BookingForm({
     selectedOtherEmployee,
   ]);
 
+  const isMissingDate = !selectedDate;
+  const isBackdateDate = Boolean(selectedDate) && selectedDate < todayKey;
+  const isBackdateReturnDate =
+    Boolean(effectiveReturnDate) && effectiveReturnDate < minAllowedReturnDate;
+
+  const isPastTimeToday = useMemo(() => {
+    if (!selectedDate || selectedDate !== todayKey || !startTime) return false;
+    const startMs = new Date(`${selectedDate}T${startTime}:00`).getTime();
+    return startMs < Date.now() - 60_000;
+  }, [selectedDate, todayKey, startTime]);
+
   const isInvalidTimeRange = useMemo(() => {
     if (!selectedDate || !effectiveReturnDate || !startTime || !endTime) {
       return false;
@@ -528,12 +543,13 @@ export function BookingForm({
   }, [selectedDate, effectiveReturnDate, startTime, endTime]);
 
   const conflict = useMemo(() => {
-    if (!selectedVehicle || !dayAvailability) return null;
+    if (!selectedVehicle || !dayAvailability || isBackdateDate) return null;
     const checkEndTime = effectiveReturnDate > selectedDate ? "23:59" : endTime;
     return hasTimeConflict(dayAvailability.busySlots, startTime, checkEndTime);
   }, [
     selectedVehicle,
     dayAvailability,
+    isBackdateDate,
     selectedDate,
     effectiveReturnDate,
     startTime,
@@ -550,6 +566,10 @@ export function BookingForm({
 
   const canSubmit =
     !isSubmitting &&
+    !isMissingDate &&
+    !isBackdateDate &&
+    !isBackdateReturnDate &&
+    !isPastTimeToday &&
     !isInvalidTimeRange &&
     !conflict &&
     !isOverCapacity &&
@@ -596,9 +616,41 @@ export function BookingForm({
     }
   };
 
+  const handleReturnDateChange = (nextDate: string) => {
+    if (nextDate && nextDate < minAllowedReturnDate) {
+      toast.error(
+        "Tanggal kembali tidak boleh sebelum tanggal peminjaman atau hari ini.",
+      );
+      setReturnDate(minAllowedReturnDate);
+      return;
+    }
+    setReturnDate(nextDate);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
+
+    const currentToday = getTodayDateKey();
+    if (!selectedDate || selectedDate < currentToday) {
+      toast.error(
+        "Tanggal peminjaman tidak boleh sebelum hari ini (backdate tidak diizinkan).",
+      );
+      return;
+    }
+
+    if (effectiveReturnDate < selectedDate) {
+      toast.error("Tanggal kembali tidak boleh sebelum tanggal peminjaman.");
+      return;
+    }
+
+    const startDateObj = new Date(`${selectedDate}T${startTime}:00`);
+    if (selectedDate === currentToday && startDateObj.getTime() < Date.now() - 60_000) {
+      toast.error(
+        "Jam berangkat untuk hari ini tidak boleh lebih awal dari jam sekarang.",
+      );
+      return;
+    }
 
     try {
       await createBooking({
@@ -606,7 +658,7 @@ export function BookingForm({
         picName: borrowerName || undefined,
         picPhone: borrowerPhone,
         vehicleId: selectedVehicle?.id ?? null,
-        startAt: new Date(`${selectedDate}T${startTime}:00`).toISOString(),
+        startAt: startDateObj.toISOString(),
         endAt: new Date(`${effectiveReturnDate}T${endTime}:00`).toISOString(),
         destination: destination.trim(),
         purpose: purpose.trim(),
@@ -650,6 +702,29 @@ export function BookingForm({
       <CardContent className="pt-5">
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Peringatan Real-Time */}
+          {(isBackdateDate || isBackdateReturnDate) && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Tanggal Tidak Valid (Backdate)</AlertTitle>
+              <AlertDescription>
+                Peminjaman kendaraan tidak dapat diajukan untuk tanggal sebelum
+                hari ini. Silakan pilih tanggal hari ini atau setelahnya pada
+                kalender.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {isPastTimeToday && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Jam Berangkat Sudah Terlewat</AlertTitle>
+              <AlertDescription>
+                Untuk peminjaman hari ini, jam berangkat harus lebih akhir dari
+                waktu saat ini.
+              </AlertDescription>
+            </Alert>
+          )}
+
           {isMaintenance && (
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
@@ -711,7 +786,12 @@ export function BookingForm({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label>Tanggal Peminjaman</Label>
-              <Input value={selectedDate} readOnly className="bg-slate-50" />
+              <Input
+                value={selectedDate}
+                placeholder="Pilih tanggal di kalender"
+                readOnly
+                className="bg-slate-50"
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -730,9 +810,9 @@ export function BookingForm({
               <Input
                 id="returnDate"
                 type="date"
-                min={selectedDate}
+                min={minAllowedReturnDate}
                 value={effectiveReturnDate}
-                onChange={(e) => setReturnDate(e.target.value)}
+                onChange={(e) => handleReturnDateChange(e.target.value)}
                 required
               />
             </div>

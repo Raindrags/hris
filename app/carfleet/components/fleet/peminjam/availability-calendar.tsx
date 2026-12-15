@@ -104,6 +104,20 @@ export function AvailabilityCalendar({
   onSelectFreeSlot,
 }: AvailabilityCalendarProps) {
   const todayKey = useMemo(() => formatDateKey(new Date()), []);
+
+  const minMonthStart = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  }, []);
+
+  const canGoPrevMonth = useMemo(() => {
+    return (
+      currentMonth.getFullYear() > minMonthStart.getFullYear() ||
+      (currentMonth.getFullYear() === minMonthStart.getFullYear() &&
+        currentMonth.getMonth() > minMonthStart.getMonth())
+    );
+  }, [currentMonth, minMonthStart]);
+
   const calendarCells = useMemo(
     () => buildCalendarDays(currentMonth),
     [currentMonth],
@@ -114,22 +128,31 @@ export function AvailabilityCalendar({
     if (!selectedVehicle) return map;
 
     for (const cell of calendarCells) {
-      if (cell.isCurrentMonth) {
+      if (cell.isCurrentMonth && cell.dateKey >= todayKey) {
         map.set(cell.dateKey, computeDayAvailability(cell.dateKey, intervals));
       }
     }
     return map;
-  }, [calendarCells, intervals, selectedVehicle]);
+  }, [calendarCells, intervals, selectedVehicle, todayKey]);
+
+  const isSelectedDatePast = Boolean(selectedDate) && selectedDate < todayKey;
 
   const selectedDayInfo = useMemo(() => {
-    if (!selectedVehicle || !selectedDate) return null;
+    if (!selectedVehicle || !selectedDate || isSelectedDatePast) return null;
     return (
       dayAvailabilityMap.get(selectedDate) ??
       computeDayAvailability(selectedDate, intervals)
     );
-  }, [dayAvailabilityMap, intervals, selectedDate, selectedVehicle]);
+  }, [
+    dayAvailabilityMap,
+    intervals,
+    isSelectedDatePast,
+    selectedDate,
+    selectedVehicle,
+  ]);
 
   const handlePrevMonth = () => {
+    if (!canGoPrevMonth) return;
     onChangeMonth(
       new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1),
     );
@@ -164,8 +187,8 @@ export function AvailabilityCalendar({
               : "2. Kalender Ketersediaan Kendaraan"}
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Klik tanggal untuk melihat rincian booking dan memilih slot jam
-            kosong.
+            Klik tanggal mulai hari ini atau setelahnya untuk melihat rincian
+            booking dan memilih slot jam kosong.
           </p>
         </div>
 
@@ -174,8 +197,14 @@ export function AvailabilityCalendar({
           <button
             type="button"
             onClick={handlePrevMonth}
+            disabled={!canGoPrevMonth}
             aria-label="Bulan sebelumnya"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+            title={
+              canGoPrevMonth
+                ? "Bulan sebelumnya"
+                : "Tidak dapat memilih bulan sebelum bulan berjalan"
+            }
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -212,6 +241,10 @@ export function AvailabilityCalendar({
           <span className="h-2.5 w-4 rounded-full bg-rose-500" />
           <span>Penuh Seharian / Servis</span>
         </div>
+        <div className="flex items-center gap-2">
+          <span className="h-2.5 w-4 rounded-full bg-slate-200" />
+          <span className="text-slate-400">Tanggal Terlewat</span>
+        </div>
       </div>
 
       {/* Konten Utama: Grid Kalender & Panel Detail Tanggal Terpilih */}
@@ -242,19 +275,30 @@ export function AvailabilityCalendar({
 
             <div className="mt-1 grid grid-cols-7 gap-1.5">
               {calendarCells.map((cell) => {
+                const isPastDate = cell.dateKey < todayKey;
                 const isSelected =
-                  Boolean(selectedDate) && selectedDate === cell.dateKey;
+                  !isPastDate &&
+                  Boolean(selectedDate) &&
+                  selectedDate === cell.dateKey;
                 const isToday = cell.dateKey === todayKey;
-                const info = cell.isCurrentMonth
-                  ? dayAvailabilityMap.get(cell.dateKey)
-                  : null;
+                const info =
+                  cell.isCurrentMonth && !isPastDate
+                    ? dayAvailabilityMap.get(cell.dateKey)
+                    : null;
                 const status: string = info?.status || "AVAILABLE";
 
                 return (
                   <button
                     key={cell.dateKey}
                     type="button"
+                    disabled={isPastDate}
+                    title={
+                      isPastDate
+                        ? "Tanggal sudah terlewat (tidak dapat dipilih)"
+                        : undefined
+                    }
                     onClick={() => {
+                      if (isPastDate) return;
                       if (!cell.isCurrentMonth) {
                         onChangeMonth(
                           new Date(
@@ -267,22 +311,26 @@ export function AvailabilityCalendar({
                       onSelectDate(cell.dateKey);
                     }}
                     className={`group relative flex h-16 flex-col justify-between rounded-xl border p-2 text-left transition sm:h-[70px] ${
-                      isSelected
-                        ? "border-blue-600 bg-blue-50/40 ring-2 ring-blue-600/20"
-                        : cell.isCurrentMonth
-                          ? "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
-                          : "border-slate-100 bg-slate-50/30 hover:bg-slate-50"
+                      isPastDate
+                        ? "cursor-not-allowed border-slate-100 bg-slate-50/70 opacity-55"
+                        : isSelected
+                          ? "border-blue-600 bg-blue-50/40 ring-2 ring-blue-600/20"
+                          : cell.isCurrentMonth
+                            ? "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
+                            : "border-slate-100 bg-slate-50/30 hover:bg-slate-50"
                     }`}
                   >
                     {/* Baris Atas: Angka Tanggal & Penanda Halus Hari Ini */}
                     <div className="flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex items-center gap-1 text-xs ${
-                          !cell.isCurrentMonth
-                            ? "font-medium text-slate-300"
-                            : isSelected
-                              ? "font-bold text-blue-700"
-                              : "font-semibold text-slate-700"
+                          isPastDate
+                            ? "font-medium text-slate-400"
+                            : !cell.isCurrentMonth
+                              ? "font-medium text-slate-300"
+                              : isSelected
+                                ? "font-bold text-blue-700"
+                                : "font-semibold text-slate-700"
                         }`}
                       >
                         {cell.dayNumber}
@@ -308,7 +356,9 @@ export function AvailabilityCalendar({
                     {/* Baris Bawah: Indikator Ketersediaan */}
                     {cell.isCurrentMonth && (
                       <div className="w-full">
-                        {isLoading ? (
+                        {isPastDate ? (
+                          <div className="h-1.5 w-full rounded-full bg-slate-200" />
+                        ) : isLoading ? (
                           <div className="h-1.5 w-full animate-pulse rounded-full bg-slate-200" />
                         ) : status === "FULL" || status === "MAINTENANCE" ? (
                           <div className="h-1.5 w-full rounded-full bg-rose-500" />
@@ -341,7 +391,7 @@ export function AvailabilityCalendar({
                   </p>
                 </div>
 
-                {selectedDate && (
+                {selectedDate && !isSelectedDatePast && (
                   <span
                     className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                       dayStatus === "FULL" || dayStatus === "MAINTENANCE"
@@ -367,7 +417,20 @@ export function AvailabilityCalendar({
                   <span>Pilih Cepat Slot Jam Kosong:</span>
                 </div>
 
-                {freeSlots.length === 0 ? (
+                {!selectedDate ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-3 text-xs text-slate-500">
+                    Pilih tanggal peminjaman (hari ini atau setelahnya) pada
+                    kalender di samping.
+                  </div>
+                ) : isSelectedDatePast ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-xs text-rose-700">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>
+                      Tanggal yang dipilih sudah terlewat. Silakan pilih tanggal
+                      hari ini atau setelahnya.
+                    </span>
+                  </div>
+                ) : freeSlots.length === 0 ? (
                   <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-xs text-rose-700">
                     <AlertCircle className="h-4 w-4 shrink-0" />
                     <span>

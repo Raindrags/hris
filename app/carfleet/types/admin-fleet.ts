@@ -32,9 +32,12 @@ export interface Vehicle {
   type: VehicleType;
   currentKm: number;
   currentFuelBar: number;
+  maxFuelBar?: number;
   etollBalance: number;
   activeStatus: VehicleActiveStatus;
   activityStatus: VehicleActivityStatus;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Booking {

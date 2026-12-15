@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bike,
   Bus,
@@ -45,6 +45,29 @@ export function FleetMaintenanceTab({
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [maintDialogOpen, setMaintDialogOpen] = useState(false);
   const [updatingMaintId, setUpdatingMaintId] = useState<string | null>(null);
+
+  // Sinkronisasi otomatis data Master Armada (Odometer, BBM, E-Toll, Status)
+  // setelah transaksi peminjaman selesai di perangkat peminjam/driver
+  useEffect(() => {
+    const isAnyModalOpen = vehicleDialogOpen || maintDialogOpen;
+    if (isAnyModalOpen) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        onDataChanged();
+      }
+    };
+
+    const intervalId = setInterval(refreshIfVisible, 15_000);
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [onDataChanged, vehicleDialogOpen, maintDialogOpen]);
 
   const renderVehicleIcon = (type: Vehicle["type"]) => {
     if (type === "BUS") return <Bus className="h-5 w-5" />;
@@ -99,70 +122,75 @@ export function FleetMaintenanceTab({
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {vehicles.map((v) => (
-              <Card
-                key={v.id}
-                className="rounded-2xl border-slate-200 shadow-xs"
-              >
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                        {renderVehicleIcon(v.type)}
+            {vehicles.map((v) => {
+              const maxFuel = v.maxFuelBar ?? 8;
+              const currentFuel = Math.min(v.currentFuelBar ?? maxFuel, maxFuel);
+
+              return (
+                <Card
+                  key={v.id}
+                  className="rounded-2xl border-slate-200 shadow-xs"
+                >
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                          {renderVehicleIcon(v.type)}
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">
+                            {v.name}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {v.plateNumber} • {v.type} • {v.capacity} kursi
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 rounded-lg"
+                        onClick={() => {
+                          setEditingVehicle(v);
+                          setVehicleDialogOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+
+                    <VehicleDualBadges vehicle={v} />
+
+                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center text-xs">
+                      <div>
+                        <span className="block text-[10px] text-slate-400">
+                          Odometer
+                        </span>
+                        <span className="font-bold text-slate-800">
+                          {formatKm(v.currentKm)}
+                        </span>
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-slate-900">
-                          {v.name}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {v.plateNumber} • {v.type} • {v.capacity} kursi
-                        </p>
+                        <span className="block text-[10px] text-slate-400">
+                          BBM
+                        </span>
+                        <span className="font-bold text-slate-800">
+                          {currentFuel} / {maxFuel} bar
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-slate-400">
+                          E-Toll
+                        </span>
+                        <span className="font-bold text-slate-800">
+                          {formatRupiah(v.etollBalance)}
+                        </span>
                       </div>
                     </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8 rounded-lg"
-                      onClick={() => {
-                        setEditingVehicle(v);
-                        setVehicleDialogOpen(true);
-                      }}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-
-                  <VehicleDualBadges vehicle={v} />
-
-                  <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center text-xs">
-                    <div>
-                      <span className="block text-[10px] text-slate-400">
-                        Odometer
-                      </span>
-                      <span className="font-bold text-slate-800">
-                        {formatKm(v.currentKm)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-slate-400">
-                        BBM
-                      </span>
-                      <span className="font-bold text-slate-800">
-                        {v.currentFuelBar} / 8 bar
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-slate-400">
-                        E-Toll
-                      </span>
-                      <span className="font-bold text-slate-800">
-                        {formatRupiah(v.etollBalance)}
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </section>
