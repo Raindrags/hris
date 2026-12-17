@@ -11,7 +11,11 @@ import {
   formatMonthParam,
 } from "@/app/carfleet/lib/fleet-calendar";
 import { TimeSlot } from "@/app/carfleet/types/fleet";
-import { useEffect, useMemo, useState } from "react";
+import { type ComponentProps, useEffect, useMemo, useState } from "react";
+
+type CalendarSelectedVehicle = ComponentProps<
+  typeof AvailabilityCalendar
+>["selectedVehicle"];
 
 function getNextRoundedTime(now: Date): string {
   const totalMinutes = now.getHours() * 60 + now.getMinutes();
@@ -64,6 +68,12 @@ export default function PeminjamBookingPage() {
     () => vehicles.find((v) => v.id === selectedVehicleId) ?? null,
     [vehicles, selectedVehicleId],
   );
+
+  // Salin ke object literal anonim agar memiliki implicit index signature bagi VehicleSummary
+  const calendarSelectedVehicle = useMemo<CalendarSelectedVehicle>(() => {
+    if (!selectedVehicle) return null;
+    return { ...selectedVehicle };
+  }, [selectedVehicle]);
 
   const selectedDayAvailability = useMemo(() => {
     if (!selectedVehicleId || !selectedDate) return null;
@@ -132,7 +142,7 @@ export default function PeminjamBookingPage() {
       />
 
       <AvailabilityCalendar
-        selectedVehicle={selectedVehicle}
+        selectedVehicle={calendarSelectedVehicle}
         currentMonth={currentMonth}
         onChangeMonth={handleChangeMonth}
         selectedDate={selectedDate}
