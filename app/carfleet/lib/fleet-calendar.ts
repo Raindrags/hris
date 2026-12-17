@@ -1,9 +1,23 @@
 import { BusyInterval, DayAvailability, TimeSlot } from "../types/fleet";
 
-
 const DAY_START_MIN = 6 * 60;  // 06:00
 const DAY_END_MIN = 21 * 60;   // 21:00
 const MIN_FREE_SLOT_MIN = 60;  // Minimal 1 jam kosong agar bisa dipinjam
+
+const PENDING_STATUS_REGEX =
+  /^(PENDING|PENDING_APPROVAL|PENDING_ALTERNATIVE|WAITING_APPROVAL|REQUESTED|SUBMITTED|MENUNGGU)/i;
+
+function isPendingInterval(item: BusyInterval): boolean {
+  if (item.isPending === true) return true;
+  const status = (item.status ?? '').trim().toUpperCase();
+  if (status) {
+    return PENDING_STATUS_REGEX.test(status);
+  }
+  const title = (item.title ?? '').trim();
+  return /\[pending\]|\(pending\)|\bmenunggu\s+(persetujuan|approval)\b|\bbelum\s+disetujui\b/i.test(
+    title
+  );
+}
 
 export function formatDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -34,16 +48,31 @@ export function computeDayAvailability(
   dateKey: string,
   intervals: BusyInterval[]
 ): DayAvailability {
+  const safeIntervals = Array.isArray(intervals) ? intervals : [];
   const dayStartDate = new Date(`${dateKey}T00:00:00`);
   const dayEndDate = new Date(`${dateKey}T23:59:59`);
 
-  const dayBusy: Array<
-    BusyInterval & { startMin: number; endMin: number; startTime: string; endTime: string }
-  > = [];
+  type EnrichedSlot = BusyInterval & {
+    startMin: number;
+    endMin: number;
+    startTime: string;
+    endTime: string;
+  };
 
-  for (const item of intervals) {
+  const dayBusy: EnrichedSlot[] = [];
+  const dayPending: EnrichedSlot[] = [];
+
+  for (const item of safeIntervals) {
+    if (!item?.startAt || !item?.endAt) continue;
+
+    const normalizedStatus = (item.status ?? '').trim().toUpperCase();
+    if (normalizedStatus === 'REJECTED' || normalizedStatus === 'CANCELLED') {
+      continue;
+    }
+
     const start = new Date(item.startAt);
     const end = new Date(item.endAt);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue;
     if (end <= dayStartDate || start >= dayEndDate) continue;
 
     const clampedStart = start < dayStartDate ? dayStartDate : start;
@@ -55,20 +84,37 @@ export function computeDayAvailability(
         ? DAY_END_MIN
         : clampedEnd.getHours() * 60 + clampedEnd.getMinutes();
 
-    dayBusy.push({
+    if (endMin <= startMin) continue;
+
+    const enriched: EnrichedSlot = {
       ...item,
       startMin,
       endMin,
       startTime: minutesToTime(startMin),
       endTime: minutesToTime(endMin),
-    });
+    };
+
+    if (isPendingInterval(item)) {
+      dayPending.push(enriched);
+    } else {
+      dayBusy.push(enriched);
+    }
   }
+
+  dayBusy.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  dayPending.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+
+  const busySlots = dayBusy.map(({ startMin: _s, endMin: _e, ...rest }) => rest);
+  const pendingSlots = dayPending.map(
+    ({ startMin: _s, endMin: _e, ...rest }) => rest
+  );
 
   if (dayBusy.length === 0) {
     return {
       date: dateKey,
       status: 'AVAILABLE',
       busySlots: [],
+      pendingSlots,
       freeSlots: [
         {
           start: minutesToTime(DAY_START_MIN),
@@ -133,7 +179,8 @@ export function computeDayAvailability(
   return {
     date: dateKey,
     status,
-    busySlots: dayBusy.map(({ startMin: _s, endMin: _e, ...rest }) => rest),
+    busySlots,
+    pendingSlots,
     freeSlots,
   };
 }

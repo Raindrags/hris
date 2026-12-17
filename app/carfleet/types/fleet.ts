@@ -69,7 +69,18 @@ export interface BusyInterval {
   startAt: string; // ISO string
   endAt: string;   // ISO string
   status?: string;
+  destination?: string | null;
+  purpose?: string | null;
+  picName?: string | null;
+  borrowerName?: string | null;
+  requesterName?: string | null;
+  isPending?: boolean;
 }
+
+export type DayBusySlot = BusyInterval & {
+  startTime: string;
+  endTime: string;
+};
 
 export interface TimeSlot {
   start: string; // "HH:mm"
@@ -86,7 +97,8 @@ export type DayAvailabilityStatus =
 export interface DayAvailability {
   date: string; // "YYYY-MM-DD"
   status: DayAvailabilityStatus;
-  busySlots: Array<BusyInterval & { startTime: string; endTime: string }>;
+  busySlots: DayBusySlot[];
+  pendingSlots?: DayBusySlot[];
   freeSlots: TimeSlot[];
 }
 

@@ -1,25 +1,28 @@
 "use client";
 
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import {
   AlertCircle,
-  Calendar as CalendarIcon,
   Car,
   ChevronLeft,
   ChevronRight,
-  Clock,
 } from "lucide-react";
 import {
   computeDayAvailability,
   formatDateKey,
 } from "@/app/carfleet/lib/fleet-calendar";
-import { TimeSlot } from "@/app/carfleet/types/fleet";
+import {
+  BusyInterval,
+  DayAvailability,
+  TimeSlot,
+} from "@/app/carfleet/types/fleet";
+import { FreeSlotPills } from "./free-slot-pills";
 
 interface VehicleSummary {
   id: string;
   name: string;
   plateNumber: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 interface AvailabilityCalendarProps {
@@ -28,7 +31,7 @@ interface AvailabilityCalendarProps {
   onChangeMonth: (month: Date) => void;
   selectedDate: string;
   onSelectDate: (dateKey: string) => void;
-  intervals: any[];
+  intervals: BusyInterval[];
   isLoading: boolean;
   startTime: string;
   endTime: string;
@@ -42,19 +45,6 @@ function formatMonthTitle(date: Date): string {
     month: "long",
     year: "numeric",
   }).format(date);
-}
-
-function formatFullSelectedDate(dateKey: string): string {
-  if (!dateKey) return "Belum ada tanggal dipilih";
-  const [y, m, d] = dateKey.split("-").map(Number);
-  if (!y || !m || !d) return dateKey;
-  const dateObj = new Date(y, m - 1, d);
-  return new Intl.DateTimeFormat("id-ID", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(dateObj);
 }
 
 function buildCalendarDays(currentMonth: Date) {
@@ -124,7 +114,7 @@ export function AvailabilityCalendar({
   );
 
   const dayAvailabilityMap = useMemo(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, DayAvailability>();
     if (!selectedVehicle) return map;
 
     for (const cell of calendarCells) {
@@ -163,18 +153,6 @@ export function AvailabilityCalendar({
       new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1),
     );
   };
-
-  const freeSlots: TimeSlot[] = Array.isArray(selectedDayInfo?.freeSlots)
-    ? selectedDayInfo.freeSlots
-    : [];
-
-  const busyItems: any[] = Array.isArray(selectedDayInfo?.busyIntervals)
-    ? selectedDayInfo.busyIntervals
-    : Array.isArray(selectedDayInfo?.bookings)
-      ? selectedDayInfo.bookings
-      : [];
-
-  const dayStatus: string = selectedDayInfo?.status || "AVAILABLE";
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
@@ -225,7 +203,7 @@ export function AvailabilityCalendar({
       </div>
 
       {/* Legenda Status */}
-      <div className="mt-4 flex flex-wrap items-center gap-5 text-xs text-slate-600">
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
           <span>Tersedia Penuh</span>
@@ -240,6 +218,10 @@ export function AvailabilityCalendar({
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-4 rounded-full bg-rose-500" />
           <span>Penuh Seharian / Servis</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-amber-500" />
+          <span>Ada Pengajuan Pending</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-4 rounded-full bg-slate-200" />
@@ -285,7 +267,10 @@ export function AvailabilityCalendar({
                   cell.isCurrentMonth && !isPastDate
                     ? dayAvailabilityMap.get(cell.dateKey)
                     : null;
-                const status: string = info?.status || "AVAILABLE";
+                const status = info?.status ?? "AVAILABLE";
+                const pendingCount = Array.isArray(info?.pendingSlots)
+                  ? info.pendingSlots.length
+                  : 0;
 
                 return (
                   <button
@@ -295,7 +280,9 @@ export function AvailabilityCalendar({
                     title={
                       isPastDate
                         ? "Tanggal sudah terlewat (tidak dapat dipilih)"
-                        : undefined
+                        : pendingCount > 0
+                          ? `Ada ${pendingCount} pengajuan booking belum disetujui`
+                          : undefined
                     }
                     onClick={() => {
                       if (isPastDate) return;
@@ -320,7 +307,7 @@ export function AvailabilityCalendar({
                             : "border-slate-100 bg-slate-50/30 hover:bg-slate-50"
                     }`}
                   >
-                    {/* Baris Atas: Angka Tanggal & Penanda Halus Hari Ini */}
+                    {/* Baris Atas: Angka Tanggal, Penanda Pending & Hari Ini */}
                     <div className="flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex items-center gap-1 text-xs ${
@@ -342,15 +329,27 @@ export function AvailabilityCalendar({
                         )}
                       </span>
 
-                      {isToday && cell.isCurrentMonth && (
-                        <span
-                          className={`text-[9px] font-medium ${
-                            isSelected ? "text-blue-600" : "text-slate-400"
-                          }`}
-                        >
-                          Hari ini
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {!isPastDate &&
+                          cell.isCurrentMonth &&
+                          !isLoading &&
+                          pendingCount > 0 && (
+                            <span
+                              title={`${pendingCount} pengajuan belum disetujui`}
+                              className="h-2 w-2 shrink-0 rounded-full bg-amber-500"
+                            />
+                          )}
+
+                        {isToday && cell.isCurrentMonth && (
+                          <span
+                            className={`text-[9px] font-medium ${
+                              isSelected ? "text-blue-600" : "text-slate-400"
+                            }`}
+                          >
+                            Hari ini
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Baris Bawah: Indikator Ketersediaan */}
@@ -378,121 +377,48 @@ export function AvailabilityCalendar({
             </div>
           </div>
 
-          {/* Kolom Kanan: Rincian Tanggal Terpilih & Slot Jam Kosong */}
+          {/* Kolom Kanan: Rincian Jadwal Terisi, Pengajuan Pending & Slot Jam Kosong */}
           <div className="lg:col-span-5">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    Tanggal Terpilih
-                  </p>
-                  <p className="mt-0.5 text-sm font-bold text-slate-900 sm:text-base">
-                    {formatFullSelectedDate(selectedDate)}
-                  </p>
+            {!selectedDate ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+                <p className="text-xs font-medium text-slate-500">
+                  Tanggal Terpilih
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-slate-900">
+                  Belum ada tanggal dipilih
+                </p>
+                <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-white px-3 py-3 text-xs text-slate-500">
+                  Pilih tanggal peminjaman (hari ini atau setelahnya) pada
+                  kalender di samping untuk melihat jam booking, tujuan,
+                  pengajuan yang belum disetujui, dan slot jam kosong.
                 </div>
-
-                {selectedDate && !isSelectedDatePast && (
-                  <span
-                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                      dayStatus === "FULL" || dayStatus === "MAINTENANCE"
-                        ? "border-rose-200 bg-rose-50 text-rose-700"
-                        : dayStatus === "PARTIAL"
-                          ? "border-amber-200 bg-amber-50 text-amber-700"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                    }`}
-                  >
-                    {dayStatus === "FULL" || dayStatus === "MAINTENANCE"
-                      ? "Penuh / Servis"
-                      : dayStatus === "PARTIAL"
-                        ? "Terisi Sebagian"
-                        : "Tersedia Penuh"}
+              </div>
+            ) : isSelectedDatePast ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-xs text-rose-700">
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>
+                    Tanggal yang dipilih sudah terlewat. Silakan pilih tanggal
+                    hari ini atau setelahnya.
                   </span>
-                )}
-              </div>
-
-              {/* Pilih Cepat Slot Jam Kosong */}
-              <div className="mt-4 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                  <Clock className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Pilih Cepat Slot Jam Kosong:</span>
                 </div>
-
-                {!selectedDate ? (
-                  <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-3 text-xs text-slate-500">
-                    Pilih tanggal peminjaman (hari ini atau setelahnya) pada
-                    kalender di samping.
-                  </div>
-                ) : isSelectedDatePast ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-xs text-rose-700">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>
-                      Tanggal yang dipilih sudah terlewat. Silakan pilih tanggal
-                      hari ini atau setelahnya.
-                    </span>
-                  </div>
-                ) : freeSlots.length === 0 ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-xs text-rose-700">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>
-                      Tidak ada slot jam kosong pada tanggal ini. Silakan pilih
-                      tanggal lain.
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {freeSlots.map((slot, idx) => {
-                      const isSlotActive =
-                        startTime === slot.start && endTime === slot.end;
-                      const isFullDay =
-                        slot.start === "06:00" && slot.end === "21:00";
-
-                      return (
-                        <button
-                          key={`${slot.start}-${slot.end}-${idx}`}
-                          type="button"
-                          onClick={() => onSelectFreeSlot(slot)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                            isSlotActive
-                              ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
-                              : "border-emerald-200 bg-emerald-50/60 text-emerald-800 hover:border-emerald-400 hover:bg-emerald-50"
-                          }`}
-                        >
-                          <CalendarIcon className="h-3.5 w-3.5" />
-                          <span>
-                            {slot.start} - {slot.end}
-                            {isFullDay ? " (Seharian)" : ""}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
-
-              {/* Jadwal Terisi di Tanggal Ini (Jika Ada) */}
-              {busyItems.length > 0 && (
-                <div className="mt-4 border-t border-slate-200/80 pt-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Jadwal Sudah Terisi
-                  </p>
-                  <ul className="mt-2 space-y-1.5">
-                    {busyItems.map((item: any, idx: number) => (
-                      <li
-                        key={item.id || idx}
-                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700"
-                      >
-                        <span className="truncate font-medium">
-                          {item.label || item.purpose || "Terpakai"}
-                        </span>
-                        <span className="ml-2 shrink-0 font-mono text-[11px] font-semibold text-amber-700">
-                          {item.start} - {item.end}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+            ) : isLoading ? (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                <div className="h-5 w-48 animate-pulse rounded bg-slate-200" />
+                <div className="h-16 w-full animate-pulse rounded-lg bg-slate-200" />
+                <div className="h-10 w-full animate-pulse rounded-lg bg-slate-200" />
+              </div>
+            ) : (
+              <FreeSlotPills
+                selectedDate={selectedDate}
+                availability={selectedDayInfo}
+                activeStartTime={startTime}
+                activeEndTime={endTime}
+                onSelectSlot={onSelectFreeSlot}
+              />
+            )}
           </div>
         </div>
       )}

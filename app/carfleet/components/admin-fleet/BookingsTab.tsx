@@ -36,17 +36,43 @@ import {
   Vehicle,
 } from "../../types/admin-fleet";
 
-const STATUS_FILTERS: Array<{ value: "ALL" | BookingStatus; label: string }> = [
+type ViewMode = "ACTIVE" | "COMPLETED";
+type ActiveBookingStatus = Exclude<BookingStatus, "COMPLETED">;
+
+const ACTIVE_STATUS_FILTERS: Array<{
+  value: "ALL" | ActiveBookingStatus;
+  label: string;
+}> = [
   { value: "ALL", label: "Semua" },
   { value: "PENDING", label: "Pending" },
   { value: "APPROVED", label: "Approved" },
   { value: "CONFIRMED", label: "Confirmed" },
   { value: "KEY_HANDED_OVER", label: "Kunci Diserahkan" },
   { value: "ON_TRIP", label: "On Trip" },
-  { value: "COMPLETED", label: "Completed" },
   { value: "REJECTED", label: "Rejected" },
   { value: "CANCELLED", label: "Cancelled" },
 ];
+
+function matchesSearch(b: Booking, query: string, vehicles: Vehicle[]) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+
+  const vehicle = b.vehicle || vehicles.find((v) => v.id === b.vehicleId);
+  const hay = [
+    b.id,
+    b.destination,
+    b.purpose,
+    b.picName,
+    b.driverName,
+    vehicle?.name,
+    vehicle?.plateNumber,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  return hay.includes(q);
+}
 
 interface BookingsTabProps {
   bookings: Booking[];
@@ -63,7 +89,8 @@ export function BookingsTab({
   onOpenTimeline,
   onDataChanged,
 }: BookingsTabProps) {
-  const [statusFilter, setStatusFilter] = useState<"ALL" | BookingStatus>(
+  const [viewMode, setViewMode] = useState<ViewMode>("ACTIVE");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | ActiveBookingStatus>(
     "ALL",
   );
   const [search, setSearch] = useState("");
@@ -79,30 +106,55 @@ export function BookingsTab({
     [bookings],
   );
 
-  const filtered = useMemo(() => {
-    return safeBookings.filter((b) => {
-      if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const vehicle =
-          b.vehicle || vehicles.find((v) => v.id === b.vehicleId);
-        const hay = [
-          b.id,
-          b.destination,
-          b.purpose,
-          b.picName,
-          b.driverName,
-          vehicle?.name,
-          vehicle?.plateNumber,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+  const { activeBookings, completedBookings } = useMemo(() => {
+    const active: Booking[] = [];
+    const completed: Booking[] = [];
+
+    for (const b of safeBookings) {
+      if (b.status === "COMPLETED") {
+        completed.push(b);
+      } else {
+        active.push(b);
       }
-      return true;
+    }
+
+    return { activeBookings: active, completedBookings: completed };
+  }, [safeBookings]);
+
+  const filtered = useMemo(() => {
+    const source =
+      viewMode === "COMPLETED" ? completedBookings : activeBookings;
+
+    return source.filter((b) => {
+      if (
+        viewMode === "ACTIVE" &&
+        statusFilter !== "ALL" &&
+        b.status !== statusFilter
+      ) {
+        return false;
+      }
+      return matchesSearch(b, search, vehicles);
     });
-  }, [safeBookings, statusFilter, search, vehicles]);
+  }, [
+    viewMode,
+    activeBookings,
+    completedBookings,
+    statusFilter,
+    search,
+    vehicles,
+  ]);
+
+  const otherTabSearchCount = useMemo(() => {
+    if (!search.trim()) return 0;
+    const otherSource =
+      viewMode === "COMPLETED" ? activeBookings : completedBookings;
+    return otherSource.filter((b) => matchesSearch(b, search, vehicles)).length;
+  }, [viewMode, activeBookings, completedBookings, search, vehicles]);
+
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode);
+    setStatusFilter("ALL");
+  };
 
   const handleCopyMagicLink = (token: string) => {
     const url = `${window.location.origin}/carfleet/booking-approval/${token}`;
@@ -112,31 +164,90 @@ export function BookingsTab({
 
   return (
     <div className="space-y-4">
+      {/* Pemisah Utama: Belum Selesai vs Completed */}
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+        <button
+          type="button"
+          onClick={() => handleViewModeChange("ACTIVE")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition sm:flex-none ${
+            viewMode === "ACTIVE"
+              ? "bg-indigo-600 text-white shadow-xs"
+              : "bg-slate-50 text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Clock className="h-4 w-4" />
+          <span>Belum Selesai</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              viewMode === "ACTIVE"
+                ? "bg-white/20 text-white"
+                : "bg-slate-200 text-slate-700"
+            }`}
+          >
+            {activeBookings.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleViewModeChange("COMPLETED")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition sm:flex-none ${
+            viewMode === "COMPLETED"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "bg-slate-50 text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <CheckCircle className="h-4 w-4" />
+          <span>Selesai (Completed)</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              viewMode === "COMPLETED"
+                ? "bg-white/20 text-white"
+                : "bg-emerald-100 text-emerald-700"
+            }`}
+          >
+            {completedBookings.length}
+          </span>
+        </button>
+      </div>
+
       {/* Toolbar Filter */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap gap-1.5">
-            {STATUS_FILTERS.map((f) => {
-              const active = statusFilter === f.value;
-              const count =
-                f.value === "ALL"
-                  ? safeBookings.length
-                  : safeBookings.filter((b) => b.status === f.value).length;
-              return (
-                <button
-                  key={f.value}
-                  onClick={() => setStatusFilter(f.value)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? "bg-indigo-600 text-white shadow-xs"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {f.label} ({count})
-                </button>
-              );
-            })}
-          </div>
+          {viewMode === "ACTIVE" ? (
+            <div className="flex flex-wrap gap-1.5">
+              {ACTIVE_STATUS_FILTERS.map((f) => {
+                const active = statusFilter === f.value;
+                const count =
+                  f.value === "ALL"
+                    ? activeBookings.length
+                    : activeBookings.filter((b) => b.status === f.value).length;
+                return (
+                  <button
+                    key={f.value}
+                    type="button"
+                    onClick={() => setStatusFilter(f.value)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {f.label} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700">
+              <CheckCircle className="h-4 w-4 shrink-0" />
+              <span>
+                Menampilkan khusus riwayat booking dengan status Completed (
+                {completedBookings.length}).
+              </span>
+            </div>
+          )}
+
           <div className="relative w-full md:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
@@ -151,8 +262,34 @@ export function BookingsTab({
 
       {/* Daftar Booking */}
       {filtered.length === 0 ? (
-        <Card className="rounded-2xl border-dashed p-10 text-center text-sm text-slate-400">
-          Tidak ada data booking yang sesuai filter.
+        <Card className="space-y-3 rounded-2xl border-dashed p-10 text-center text-sm text-slate-400">
+          <p>
+            {viewMode === "COMPLETED"
+              ? search.trim()
+                ? "Tidak ada data booking Completed yang sesuai pencarian."
+                : "Belum ada data booking dengan status Completed."
+              : search.trim() || statusFilter !== "ALL"
+                ? "Tidak ada data booking belum selesai yang sesuai filter."
+                : "Tidak ada data booking yang belum selesai."}
+          </p>
+          {otherTabSearchCount > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                handleViewModeChange(
+                  viewMode === "COMPLETED" ? "ACTIVE" : "COMPLETED",
+                )
+              }
+              className="rounded-xl text-xs"
+            >
+              Lihat {otherTabSearchCount} hasil di tab{" "}
+              {viewMode === "COMPLETED"
+                ? "Belum Selesai"
+                : "Selesai (Completed)"}
+            </Button>
+          )}
         </Card>
       ) : (
         <div className="space-y-3">
