@@ -747,7 +747,7 @@ export default function MyBookingsPage() {
   // Snapshot ref untuk memunculkan toast real-time saat ada rideshare baru
   const hasInitializedNotifRef = useRef(false);
   const seenRideShareIdsRef = useRef<Set<string>>(new Set());
-  const prevJoinedCountsRef = useRef>(new Map());
+  const prevJoinedCountsRef = useRef(new Map<string, number>());
 
   const fetchBookings = useCallback(async (silent = false) => {
     if (silent) {
