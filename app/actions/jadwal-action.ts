@@ -177,15 +177,38 @@ export async function batchAssignShift(
   userIds: string[],
   shiftId: string,
   effectiveDate: string,
+  endDate?: string | null,
+  applyToAllNonGuru?: boolean,
 ) {
   try {
     const headers = await getHeaders();
 
+    const payload: {
+      userIds: string[];
+      shiftId: string;
+      effectiveDate: string;
+      endDate?: string;
+      applyToAllNonGuru?: boolean;
+    } = {
+      userIds,
+      shiftId,
+      effectiveDate,
+    };
+
+    const trimmedEndDate = endDate?.trim();
+    if (trimmedEndDate) {
+      payload.endDate = trimmedEndDate;
+    }
+
+    if (applyToAllNonGuru) {
+      payload.applyToAllNonGuru = true;
+    }
+
     const res = await fetch(`${API_URL}/shifts/assign`, {
       method: "POST",
       headers,
-      // Sertakan effectiveDate ke payload
-      body: JSON.stringify({ userIds, shiftId, effectiveDate }),
+      // Sertakan effectiveDate serta field opsional (endDate & applyToAllNonGuru) bila diisi/aktif
+      body: JSON.stringify(payload),
     });
 
     if (!res.ok) {
@@ -368,23 +391,65 @@ export async function getAssignedSpecialDateEmployees(specialDateId: string) {
     };
   }
 }
+
 // ============================================================================
 // 13. Custom Assign Pegawai ke Jadwal Khusus
 // ============================================================================
 export async function customShiftAssignment(payload: {
   userIds: string[];
-  details: any[]; // Diubah dari customDetails agar sesuai dengan DTO NestJS
-  isFlexible: boolean; // Menambahkan tipe isFlexible
+  details: {
+    dayOfWeek: number;
+    checkIn?: string | null;
+    checkOut?: string | null;
+    dayName?: string;
+  }[];
+  isFlexible: boolean;
   effectiveDate: string;
-  endDate?: string;
+  endDate?: string | null;
+  applyToAllNonGuru?: boolean;
 }) {
   try {
     const headers = await getHeaders();
 
+    const sanitizedDetails = sanitizeDetails(payload.details).map((d) => ({
+      ...d,
+      checkIn:
+        typeof d.checkIn === "string"
+          ? d.checkIn.trim() || null
+          : (d.checkIn ?? null),
+      checkOut:
+        typeof d.checkOut === "string"
+          ? d.checkOut.trim() || null
+          : (d.checkOut ?? null),
+    }));
+
+    const sanitizedPayload: {
+      userIds: string[];
+      details: typeof sanitizedDetails;
+      isFlexible: boolean;
+      effectiveDate: string;
+      endDate?: string;
+      applyToAllNonGuru?: boolean;
+    } = {
+      userIds: payload.userIds,
+      details: sanitizedDetails,
+      isFlexible: payload.isFlexible,
+      effectiveDate: payload.effectiveDate,
+    };
+
+    const trimmedEndDate = payload.endDate?.trim();
+    if (trimmedEndDate) {
+      sanitizedPayload.endDate = trimmedEndDate;
+    }
+
+    if (payload.applyToAllNonGuru) {
+      sanitizedPayload.applyToAllNonGuru = true;
+    }
+
     const res = await fetch(`${API_URL}/shifts/assign-custom`, {
       method: "POST",
       headers,
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizedPayload),
     });
 
     if (!res.ok) {
