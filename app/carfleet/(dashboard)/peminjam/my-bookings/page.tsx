@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
   AlertTriangle,
+  Bell,
   Calendar,
   Car,
   CheckCircle2,
@@ -73,10 +74,14 @@ interface NormalizedBooking {
   pickupLocation: string;
   startTime: string | null;
   endTime: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
   vehicleId: string | null;
   vehicleName: string | null;
   plateNumber: string | null;
   seatCapacity: number;
+  basePassengers: number;
+  rideshareJoinedSeats: number;
   occupiedSeats: number;
   allowRideshare: boolean;
   driverMode: 'WITH_DRIVER' | 'SELF_DRIVE';
@@ -98,6 +103,22 @@ interface RideShareDecisionTarget {
   rideShare: NormalizedRideShare;
   action: 'APPROVE' | 'REJECT';
 }
+
+type RideShareNotificationItem =
+  | {
+      kind: 'ENTRY';
+      key: string;
+      sortTimeMs: number;
+      booking: NormalizedBooking;
+      rideShare: NormalizedRideShare;
+    }
+  | {
+      kind: 'SUMMARY';
+      key: string;
+      sortTimeMs: number;
+      booking: NormalizedBooking;
+      joinedSeats: number;
+    };
 
 /**
  * Konfigurasi endpoint Approval / Reject Rideshare (satu tempat).
@@ -236,6 +257,26 @@ const FALLBACK_STATUS_META: StatusMeta = {
   badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
 };
 
+function getTimestampMs(value?: string | null): number {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function formatShortDateTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })} • ${d.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })} WIB`;
+}
+
 function getClientAuthHeaders(): Record<string, string> {
   if (typeof window === 'undefined') return {};
   try {
@@ -266,7 +307,16 @@ function normalizeStatus(status?: string | null): string {
 
 function normalizeRideShareStatus(status?: string | null): RideShareStatus {
   const key = normalizeStatus(status);
-  if (key === 'APPROVED' || key === 'ACCEPTED' || key === 'CONFIRMED') {
+  if (
+    key === 'APPROVED' ||
+    key === 'ACCEPTED' ||
+    key === 'CONFIRMED' ||
+    key === 'JOINED' ||
+    key === 'ACTIVE' ||
+    key === 'REGISTERED' ||
+    key === 'SUCCESS' ||
+    key === 'DISETUJUI'
+  ) {
     return 'APPROVED';
   }
   if (key === 'REJECTED' || key === 'DECLINED' || key === 'DITOLAK') {
@@ -434,7 +484,12 @@ function extractRideShares(
     rec.rideshares ??
     rec.rideShareRequests ??
     rec.rideshareRequests ??
-    rec.bookingPassengers;
+    rec.bookingPassengers ??
+    rec.rideSharePassengers ??
+    rec.ridesharePassengers ??
+    rec.joinedPassengers ??
+    rec.sharedPassengers ??
+    rec.carpoolRequests;
 
   if (!Array.isArray(rawList)) return [];
 
@@ -520,13 +575,11 @@ function extractRideShares(
     });
   });
 
+  // Urutkan descending (terbaru di posisi paling atas)
   return parsed.sort((a, b) => {
-    const orderDiff =
-      RIDESHARE_STATUS_ORDER[a.status] - RIDESHARE_STATUS_ORDER[b.status];
-    if (orderDiff !== 0) return orderDiff;
-    const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-    const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-    return timeA - timeB;
+    const timeDiff = getTimestampMs(b.createdAt) - getTimestampMs(a.createdAt);
+    if (timeDiff !== 0) return timeDiff;
+    return RIDESHARE_STATUS_ORDER[a.status] - RIDESHARE_STATUS_ORDER[b.status];
   });
 }
 
@@ -545,6 +598,8 @@ function normalizeBooking(raw: FleetBooking, nowMs: number): NormalizedBooking {
   const status = normalizeStatus(rec.status);
   const startTime: string | null = rec.startTime || rec.startAt || null;
   const endTime: string | null = rec.endTime || rec.endAt || null;
+  const createdAt: string | null = rec.createdAt ? String(rec.createdAt) : null;
+  const updatedAt: string | null = rec.updatedAt ? String(rec.updatedAt) : null;
 
   const vehicle = rec.vehicle as Record<string, any> | null | undefined;
   const driver = rec.driver as Record<string, any> | null | undefined;
@@ -555,11 +610,36 @@ function normalizeBooking(raw: FleetBooking, nowMs: number): NormalizedBooking {
     rec.plateNumber || vehicle?.plateNumber || null;
 
   const seatCapacity = Number(rec.seatCapacity ?? vehicle?.capacity ?? 0);
-  const basePassengers = Number(rec.passengerCount ?? rec.passengers ?? 1);
-  const occupiedSeats =
-    rec.rideshareJoinedCount !== undefined
-      ? Number(rec.passengerCount ?? 0) + Number(rec.rideshareJoinedCount ?? 0)
-      : basePassengers;
+
+  const rideShares = extractRideShares(rec, id);
+  const pendingShares = rideShares.filter((rs) => rs.status === 'PENDING');
+  const approvedShares = rideShares.filter((rs) => rs.status === 'APPROVED');
+  const approvedRideShareSeats = approvedShares.reduce(
+    (sum, rs) => sum + rs.seats,
+    0
+  );
+
+  const rawBasePassengers = rec.passengerCount ?? rec.passengers;
+  const basePassengers =
+    rawBasePassengers !== undefined && rawBasePassengers !== null
+      ? Math.max(0, Number(rawBasePassengers) || 0)
+      : 1;
+
+  const rawJoinedCount =
+    rec.rideshareJoinedCount ??
+    rec.rideShareJoinedCount ??
+    rec.ridesharePassengerCount ??
+    rec.rideSharePassengerCount;
+  const parsedJoinedCount =
+    rawJoinedCount !== undefined && rawJoinedCount !== null
+      ? Math.max(0, Number(rawJoinedCount) || 0)
+      : 0;
+
+  const rideshareJoinedSeats = Math.max(
+    parsedJoinedCount,
+    approvedRideShareSeats
+  );
+  const occupiedSeats = basePassengers + rideshareJoinedSeats;
 
   const allowRideshare = Boolean(
     rec.allowRideshare ?? rec.allowRideShare ?? false
@@ -591,10 +671,6 @@ function normalizeBooking(raw: FleetBooking, nowMs: number): NormalizedBooking {
     ? Math.max(1, Math.floor((nowMs - endMs) / 60000))
     : 0;
 
-  const rideShares = extractRideShares(rec, id);
-  const pendingShares = rideShares.filter((rs) => rs.status === 'PENDING');
-  const approvedShares = rideShares.filter((rs) => rs.status === 'APPROVED');
-
   return {
     id,
     bookingCode,
@@ -604,10 +680,14 @@ function normalizeBooking(raw: FleetBooking, nowMs: number): NormalizedBooking {
     pickupLocation: String(rec.pickupLocation || rec.origin || '-'),
     startTime,
     endTime,
+    createdAt,
+    updatedAt,
     vehicleId,
     vehicleName,
     plateNumber,
     seatCapacity,
+    basePassengers,
+    rideshareJoinedSeats,
     occupiedSeats,
     allowRideshare,
     driverMode,
@@ -621,10 +701,7 @@ function normalizeBooking(raw: FleetBooking, nowMs: number): NormalizedBooking {
     pendingRideShareCount: pendingShares.length,
     pendingRideShareSeats: pendingShares.reduce((sum, rs) => sum + rs.seats, 0),
     approvedRideShareCount: approvedShares.length,
-    approvedRideShareSeats: approvedShares.reduce(
-      (sum, rs) => sum + rs.seats,
-      0
-    ),
+    approvedRideShareSeats,
   };
 }
 
@@ -666,6 +743,11 @@ export default function MyBookingsPage() {
   const [submittingRideShareId, setSubmittingRideShareId] = useState<
     string | null
   >(null);
+
+  // Snapshot ref untuk memunculkan toast real-time saat ada rideshare baru
+  const hasInitializedNotifRef = useRef(false);
+  const seenRideShareIdsRef = useRef<Set<string>>(new Set());
+  const prevJoinedCountsRef = useRef>(new Map());
 
   const fetchBookings = useCallback(async (silent = false) => {
     if (silent) {
@@ -744,10 +826,99 @@ export default function MyBookingsPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const bookings = useMemo(
-    () => rawBookings.map((item) => normalizeBooking(item, nowMs)),
-    [rawBookings, nowMs]
-  );
+  const bookings = useMemo(() => {
+    return rawBookings
+      .map((item) => normalizeBooking(item, nowMs))
+      .sort((a, b) => {
+        const timeA =
+          getTimestampMs(a.createdAt) ||
+          getTimestampMs(a.updatedAt) ||
+          getTimestampMs(a.startTime);
+        const timeB =
+          getTimestampMs(b.createdAt) ||
+          getTimestampMs(b.updatedAt) ||
+          getTimestampMs(b.startTime);
+        // Urutkan descending (booking terbaru di posisi paling atas)
+        return timeB - timeA;
+      });
+  }, [rawBookings, nowMs]);
+
+  // Toast pemberitahuan otomatis ketika ada rekan baru melakukan/mengajukan rideshare
+  useEffect(() => {
+    if (loading || errorMessage) return;
+
+    const currentIds = new Set<string>();
+    const currentJoinedCounts = new Map<string, number>();
+
+    const newlyAddedEntries: Array<{
+      booking: NormalizedBooking;
+      rideShare: NormalizedRideShare;
+    }> = [];
+    const increasedSummaryBookings: Array<{
+      booking: NormalizedBooking;
+      diff: number;
+    }> = [];
+
+    for (const booking of bookings) {
+      currentJoinedCounts.set(booking.id, booking.rideshareJoinedSeats);
+      const isManageable = RIDESHARE_MANAGEABLE_STATUSES.includes(
+        booking.status
+      );
+
+      let hasNewEntryForBooking = false;
+      for (const rs of booking.rideShares) {
+        currentIds.add(rs.id);
+        if (
+          hasInitializedNotifRef.current &&
+          isManageable &&
+          !seenRideShareIdsRef.current.has(rs.id) &&
+          (rs.status === 'PENDING' || rs.status === 'APPROVED')
+        ) {
+          hasNewEntryForBooking = true;
+          newlyAddedEntries.push({ booking, rideShare: rs });
+        }
+      }
+
+      if (
+        hasInitializedNotifRef.current &&
+        isManageable &&
+        !hasNewEntryForBooking
+      ) {
+        const prevCount = prevJoinedCountsRef.current.get(booking.id) ?? 0;
+        if (booking.rideshareJoinedSeats > prevCount) {
+          increasedSummaryBookings.push({
+            booking,
+            diff: booking.rideshareJoinedSeats - prevCount,
+          });
+        }
+      }
+    }
+
+    if (hasInitializedNotifRef.current) {
+      if (newlyAddedEntries.length === 1) {
+        const { booking, rideShare } = newlyAddedEntries[0];
+        toast.info(
+          rideShare.status === 'PENDING'
+            ? `${rideShare.picName} (${rideShare.seats} org) mengajukan nebeng pada ${booking.bookingCode} ke ${booking.destination}.`
+            : `${rideShare.picName} (${rideShare.seats} org) bergabung rideshare pada ${booking.bookingCode} ke ${booking.destination}.`
+        );
+      } else if (newlyAddedEntries.length > 1) {
+        toast.info(
+          `${newlyAddedEntries.length} pemberitahuan rideshare baru masuk pada booking Anda.`
+        );
+      } else if (increasedSummaryBookings.length > 0) {
+        const latest = increasedSummaryBookings[0];
+        toast.info(
+          `+${latest.diff} penumpang baru bergabung (rideshare) pada ${latest.booking.bookingCode} ke ${latest.booking.destination}.`
+        );
+      }
+    } else {
+      hasInitializedNotifRef.current = true;
+    }
+
+    seenRideShareIdsRef.current = currentIds;
+    prevJoinedCountsRef.current = currentJoinedCounts;
+  }, [bookings, loading, errorMessage]);
 
   // Tutup modal aksi jika status booking/rideshare berubah secara real-time dan tidak lagi memenuhi syarat
   useEffect(() => {
@@ -791,28 +962,86 @@ export default function MyBookingsPage() {
     }
   }, [bookings, cancelTarget, extendTarget, rideShareDecision]);
 
-  const overdueBookings = useMemo(
-    () => bookings.filter((b) => b.isOverdue),
-    [bookings]
-  );
+  const overdueBookings = useMemo(() => {
+    return bookings
+      .filter((b) => b.isOverdue)
+      .sort((a, b) => {
+        const timeA =
+          getTimestampMs(a.endTime) ||
+          getTimestampMs(a.updatedAt) ||
+          getTimestampMs(a.createdAt);
+        const timeB =
+          getTimestampMs(b.endTime) ||
+          getTimestampMs(b.updatedAt) ||
+          getTimestampMs(b.createdAt);
+        // Urutkan descending (terbaru di paling atas)
+        return timeB - timeA;
+      });
+  }, [bookings]);
 
-  const pendingRideShareEntries = useMemo(() => {
-    const entries: Array<{
-      booking: NormalizedBooking;
-      rideShare: NormalizedRideShare;
-    }> = [];
+  // Semua pemberitahuan rideshare aktif (Menunggu + Sudah Bergabung + fallback count), urut descending
+  const rideShareNotifications = useMemo<RideShareNotificationItem[]>(() => {
+    const items: RideShareNotificationItem[] = [];
 
     for (const booking of bookings) {
       if (!RIDESHARE_MANAGEABLE_STATUSES.includes(booking.status)) continue;
+
+      let approvedEntrySeats = 0;
       for (const rideShare of booking.rideShares) {
-        if (rideShare.status === 'PENDING') {
-          entries.push({ booking, rideShare });
+        if (rideShare.status !== 'PENDING' && rideShare.status !== 'APPROVED') {
+          continue;
         }
+        if (rideShare.status === 'APPROVED') {
+          approvedEntrySeats += rideShare.seats;
+        }
+
+        items.push({
+          kind: 'ENTRY',
+          key: `banner-rs-${rideShare.id}`,
+          sortTimeMs:
+            getTimestampMs(rideShare.createdAt) ||
+            getTimestampMs(booking.updatedAt) ||
+            getTimestampMs(booking.createdAt) ||
+            getTimestampMs(booking.startTime),
+          booking,
+          rideShare,
+        });
+      }
+
+      if (booking.rideshareJoinedSeats > approvedEntrySeats) {
+        items.push({
+          kind: 'SUMMARY',
+          key: `banner-rs-sum-${booking.id}`,
+          sortTimeMs:
+            getTimestampMs(booking.updatedAt) ||
+            getTimestampMs(booking.createdAt) ||
+            getTimestampMs(booking.startTime),
+          booking,
+          joinedSeats: booking.rideshareJoinedSeats - approvedEntrySeats,
+        });
       }
     }
 
-    return entries;
+    // Urutkan descending (pemberitahuan terbaru di posisi paling atas)
+    return items.sort((a, b) => b.sortTimeMs - a.sortTimeMs);
   }, [bookings]);
+
+  const rideShareNotifCounts = useMemo(() => {
+    let pending = 0;
+    let joined = 0;
+    for (const item of rideShareNotifications) {
+      if (item.kind === 'ENTRY') {
+        if (item.rideShare.status === 'PENDING') {
+          pending += 1;
+        } else {
+          joined += item.rideShare.seats;
+        }
+      } else {
+        joined += item.joinedSeats;
+      }
+    }
+    return { pending, joined };
+  }, [rideShareNotifications]);
 
   const selectedBooking = useMemo(
     () => bookings.find((b) => b.id === selectedBookingId) ?? null,
@@ -1190,6 +1419,11 @@ export default function MyBookingsPage() {
             >
               {rsMeta.label}
             </span>
+            {rs.createdAt && (
+              <span className="text-[10px] text-slate-400">
+                {formatShortDateTime(rs.createdAt)}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
@@ -1389,43 +1623,94 @@ export default function MyBookingsPage() {
         </div>
       )}
 
-      {/* Banner Pengajuan Nebeng / Rideshare Menunggu Persetujuan */}
-      {pendingRideShareEntries.length > 0 && (
+      {/* Banner Pemberitahuan Rideshare (Menunggu & Sudah Bergabung, Descending) */}
+      {rideShareNotifications.length > 0 && (
         <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-indigo-950">
-              <UserPlus className="h-4 w-4 shrink-0 text-indigo-600" />
+              <Bell className="h-4 w-4 shrink-0 text-indigo-600" />
               <span>
-                {pendingRideShareEntries.length} Pengajuan Nebeng / Rideshare
-                Menunggu Persetujuan
+                Pemberitahuan Rideshare ({rideShareNotifications.length})
               </span>
             </div>
-            <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
-              Otomatis masuk data driver saat disetujui
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {rideShareNotifCounts.pending > 0 && (
+                <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                  {rideShareNotifCounts.pending} Menunggu Persetujuan
+                </span>
+              )}
+              {rideShareNotifCounts.joined > 0 && (
+                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                  {rideShareNotifCounts.joined} Penebeng Bergabung
+                </span>
+              )}
+              <span className="text-[11px] font-medium text-indigo-700">
+                Terbaru di atas
+              </span>
+            </div>
           </div>
 
-          <div className="mt-3 space-y-2.5">
-            {pendingRideShareEntries.map(({ booking, rideShare }) => (
-              <div
-                key={`banner-rs-${rideShare.id}`}
-                className="space-y-2 rounded-xl border border-indigo-200/80 bg-white p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="font-semibold text-slate-800">
-                    <span className="font-mono text-indigo-700">
-                      {booking.bookingCode}
-                    </span>{' '}
-                    • {booking.destination}
-                    {booking.vehicleName ? ` (${booking.vehicleName})` : ''}
+          <div className="mt-3 max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
+            {rideShareNotifications.map((notif) => {
+              const { booking } = notif;
+              if (notif.kind === 'ENTRY') {
+                return (
+                  <div
+                    key={notif.key}
+                    className="space-y-2 rounded-xl border border-indigo-200/80 bg-white p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="font-semibold text-slate-800">
+                        <span className="font-mono text-indigo-700">
+                          {booking.bookingCode}
+                        </span>{' '}
+                        • {booking.destination}
+                        {booking.vehicleName ? ` (${booking.vehicleName})` : ''}
+                      </div>
+                      <span className="text-slate-500">
+                        {formatDateRange(booking.startTime, booking.endTime)}
+                      </span>
+                    </div>
+                    {renderRideShareRow(booking, notif.rideShare, true)}
                   </div>
-                  <span className="text-slate-500">
-                    {formatDateRange(booking.startTime, booking.endTime)}
-                  </span>
+                );
+              }
+
+              return (
+                <div
+                  key={notif.key}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-emerald-200 bg-white p-3 sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="font-mono font-bold text-indigo-700">
+                        {booking.bookingCode}
+                      </span>
+                      <span className="font-semibold text-slate-800">
+                        {booking.destination}
+                        {booking.vehicleName ? ` (${booking.vehicleName})` : ''}
+                      </span>
+                      <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        +{notif.joinedSeats} Penebeng Bergabung
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      Ada <strong>{notif.joinedSeats} penumpang</strong> yang
+                      melakukan rideshare pada perjalanan ini (
+                      {formatDateRange(booking.startTime, booking.endTime)}).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBookingId(booking.id)}
+                    className="inline-flex shrink-0 items-center gap-1.5 self-end rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 sm:self-center"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Lihat Detail
+                  </button>
                 </div>
-                {renderRideShareRow(booking, rideShare, true)}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1622,10 +1907,10 @@ export default function MyBookingsPage() {
                               {item.pendingRideShareCount} Nebeng Menunggu
                             </span>
                           )}
-                        {item.approvedRideShareSeats > 0 && (
+                        {item.rideshareJoinedSeats > 0 && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                             <CheckCircle2 className="h-3 w-3" />+
-                            {item.approvedRideShareSeats} Penebeng Disetujui
+                            {item.rideshareJoinedSeats} Penebeng Disetujui
                           </span>
                         )}
                       </div>
@@ -1672,7 +1957,15 @@ export default function MyBookingsPage() {
                           <Users className="h-3.5 w-3.5 text-slate-400" />
                           {item.seatCapacity > 0
                             ? `${item.occupiedSeats}/${item.seatCapacity} kursi terisi`
-                            : `${item.occupiedSeats} penumpang`}
+                            : `${item.occupiedSeats} penumpang`}{' '}
+                          <span className="font-medium text-indigo-700">
+                            ({item.basePassengers} utama +{' '}
+                            {item.rideshareJoinedSeats} nebeng
+                            {item.pendingRideShareSeats > 0
+                              ? `, ${item.pendingRideShareSeats} menunggu`
+                              : ''}
+                            )
+                          </span>
                         </span>
                       </div>
                     </div>
@@ -1734,7 +2027,7 @@ export default function MyBookingsPage() {
                   </div>
 
                   {/* Daftar Orang yang Mengajukan Nebeng / Rideshare */}
-                  {item.rideShares.length > 0 && (
+                  {item.rideShares.length > 0 ? (
                     <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
@@ -1745,7 +2038,8 @@ export default function MyBookingsPage() {
                           </span>
                         </div>
                         <span className="text-[11px] text-slate-500">
-                          Nama yang disetujui otomatis masuk ke data driver
+                          Terbaru di atas • Nama yang disetujui otomatis masuk
+                          ke data driver
                         </span>
                       </div>
 
@@ -1755,6 +2049,19 @@ export default function MyBookingsPage() {
                         )}
                       </div>
                     </div>
+                  ) : (
+                    item.rideshareJoinedSeats > 0 && (
+                      <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
+                        <Users className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          Terdapat{' '}
+                          <strong>
+                            {item.rideshareJoinedSeats} penumpang
+                          </strong>{' '}
+                          yang melakukan rideshare pada perjalanan ini.
+                        </span>
+                      </div>
+                    )
                   )}
                 </div>
               </div>
@@ -1873,6 +2180,21 @@ export default function MyBookingsPage() {
                     : 'Lepas Kunci'}
                 </span>
               </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-500">Penumpang</span>
+                <span className="text-right font-medium text-slate-900">
+                  {selectedBooking.occupiedSeats}
+                  {selectedBooking.seatCapacity > 0
+                    ? `/${selectedBooking.seatCapacity}`
+                    : ''}{' '}
+                  org ({selectedBooking.basePassengers} utama +{' '}
+                  {selectedBooking.rideshareJoinedSeats} nebeng
+                  {selectedBooking.pendingRideShareSeats > 0
+                    ? `, ${selectedBooking.pendingRideShareSeats} menunggu`
+                    : ''}
+                  )
+                </span>
+              </div>
               <div className="rounded-xl bg-slate-50 p-3">
                 <p className="text-xs font-medium text-slate-500">Keperluan</p>
                 <p className="mt-1 text-slate-800">{selectedBooking.purpose}</p>
@@ -1909,7 +2231,7 @@ export default function MyBookingsPage() {
                       {selectedBooking.rideShares.length})
                     </p>
                     <span className="text-[11px] text-slate-500">
-                      {selectedBooking.approvedRideShareSeats} disetujui
+                      {selectedBooking.rideshareJoinedSeats} disetujui
                       {selectedBooking.pendingRideShareSeats > 0
                         ? ` • ${selectedBooking.pendingRideShareSeats} menunggu`
                         : ''}

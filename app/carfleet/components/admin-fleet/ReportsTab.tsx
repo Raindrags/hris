@@ -2,16 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Printer, Search } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { toast } from "sonner";
 import { fleetApi } from "@/app/carfleet/lib/fleet-api";
 import type {
@@ -19,7 +9,7 @@ import type {
   Vehicle,
 } from "@/app/carfleet/types/admin-fleet";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -29,7 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDateOnly, formatKm, formatRupiah } from "./FleetBadges";
+import { formatDateOnly, formatRupiah } from "./FleetBadges";
 
 interface ReportsTabProps {
   vehicles: Vehicle[];
@@ -998,286 +988,159 @@ export function ReportsTab({ vehicles }: ReportsTabProps) {
       </Card>
 
       {loading || !report ? (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-            {[1, 2, 3, 4].map((i) => (
-              <Skeleton key={i} className="h-24 rounded-2xl" />
-            ))}
-          </div>
-          <Skeleton className="h-72 rounded-2xl" />
-        </div>
+        <Skeleton className="h-72 rounded-2xl" />
       ) : (
-        <>
-          {/* Ringkasan KPI Laporan */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
-            <Card className="rounded-2xl border-slate-200 shadow-xs">
-              <CardContent className="p-4">
-                <p className="text-xs text-slate-500">Total Jarak Tempuh</p>
-                <p className="mt-1 text-xl font-extrabold text-slate-900">
-                  {formatKm(report.summary.totalDistanceKm)}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  {report.summary.totalTrips} perjalanan selesai
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="rounded-2xl border-slate-200 shadow-xs">
-              <CardContent className="p-4">
-                <p className="text-xs text-slate-500">Biaya BBM &amp; E-Toll</p>
-                <p className="mt-1 text-xl font-extrabold text-indigo-700">
-                  {formatRupiah(
-                    report.summary.totalFuelCost +
-                      report.summary.totalEtollCost,
-                  )}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  BBM {formatRupiah(report.summary.totalFuelCost)} • E-Toll{" "}
-                  {formatRupiah(report.summary.totalEtollCost)}
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="rounded-2xl border-slate-200 shadow-xs">
-              <CardContent className="p-4">
-                <p className="text-xs text-slate-500">Biaya Maintenance</p>
-                <p className="mt-1 text-xl font-extrabold text-rose-600">
-                  {formatRupiah(report.summary.totalMaintenanceCost)}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  {report.summary.totalMaintenances} catatan servis/pajak
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="rounded-2xl border-slate-200 shadow-xs">
-              <CardContent className="p-4">
-                <p className="text-xs text-slate-500">Total Pengeluaran</p>
-                <p className="mt-1 text-xl font-extrabold text-emerald-700">
-                  {formatRupiah(report.summary.grandTotalCost)}
-                </p>
-                <p className="text-[11px] text-slate-400">Periode: {month}</p>
-              </CardContent>
-            </Card>
-          </div>
+        <Card className="overflow-hidden rounded-2xl border-slate-300 bg-white shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1380px] border-collapse text-xs text-slate-900">
+              <thead>
+                {/* Baris 1: Judul Utama Laporan */}
+                <tr>
+                  <th
+                    colSpan={16}
+                    className="border border-slate-400 bg-white px-3 py-2 text-center text-sm font-extrabold tracking-wide text-slate-900 uppercase"
+                  >
+                    {tableTitleRow1}
+                  </th>
+                </tr>
+                {/* Baris 2: Identitas Armada */}
+                <tr>
+                  <th
+                    colSpan={16}
+                    className="border border-slate-400 bg-white px-3 py-2 text-center text-xs font-extrabold tracking-wide text-slate-900 uppercase"
+                  >
+                    {tableTitleRow2}
+                  </th>
+                </tr>
+                {/* Baris 3: 16 Kolom Header Sesuai Template Excel */}
+                <tr className="bg-slate-50 text-center font-bold text-slate-900">
+                  <th className="w-10 border border-slate-400 px-2 py-2.5">
+                    No
+                  </th>
+                  <th className="w-16 border border-slate-400 px-2 py-2.5">
+                    Tanggal
+                  </th>
+                  <th className="w-28 border border-slate-400 px-2 py-2.5">
+                    Waktu Peminjaman
+                  </th>
+                  <th className="min-w-[165px] border border-slate-400 px-3 py-2.5">
+                    Nama Lengkap Peminjam
+                  </th>
+                  <th className="w-20 border border-slate-400 px-2 py-2.5">
+                    Divisi
+                  </th>
+                  <th className="w-20 border border-slate-400 px-2 py-2.5">
+                    Total Orang
+                  </th>
+                  <th className="min-w-[140px] border border-slate-400 px-3 py-2.5">
+                    Lokasi Tujuan
+                  </th>
+                  <th className="min-w-[240px] border border-slate-400 px-3 py-2.5">
+                    Keperluan
+                  </th>
+                  <th className="w-28 border border-slate-400 px-2 py-2.5">
+                    Waktu Pengembalian
+                  </th>
+                  <th className="w-24 border border-slate-400 px-2 py-2.5">
+                    KM
+                  </th>
+                  <th className="w-24 border border-slate-400 px-2 py-2.5">
+                    Kebersihan
+                  </th>
+                  <th className="w-28 border border-slate-400 px-2 py-2.5">
+                    Kondisi Mobil
+                  </th>
+                  <th className="w-24 border border-slate-400 px-2 py-2.5">
+                    Isi BBM
+                  </th>
+                  <th className="w-20 border border-slate-400 px-2 py-2.5">
+                    Sisa BBM
+                  </th>
+                  <th className="w-24 border border-slate-400 px-2 py-2.5">
+                    Isi E-toll
+                  </th>
+                  <th className="w-28 border border-slate-400 px-2 py-2.5">
+                    Sisa E-toll
+                  </th>
+                </tr>
+              </thead>
 
-          {/* Grafik KM & Biaya per Armada */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 print:hidden">
-            <Card className="rounded-2xl border-slate-200 shadow-xs">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-bold">
-                  Jarak Tempuh per Armada (KM)
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={report.byVehicle}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="plateNumber" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar
-                      dataKey="totalKm"
-                      name="Total KM"
-                      fill="#4f46e5"
-                      radius={[6, 6, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200 shadow-xs">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-bold">
-                  Komposisi Biaya Operasional per Armada (Rp)
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={report.byVehicle}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="plateNumber" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip
-                      formatter={(v) => formatRupiah(Number(v ?? 0))}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar
-                      dataKey="fuelCost"
-                      name="BBM"
-                      stackId="a"
-                      fill="#2563eb"
-                    />
-                    <Bar
-                      dataKey="etollCost"
-                      name="E-Toll"
-                      stackId="a"
-                      fill="#0ea5e9"
-                    />
-                    <Bar
-                      dataKey="maintenanceCost"
-                      name="Maintenance"
-                      stackId="a"
-                      fill="#e11d48"
-                      radius={[6, 6, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Tabel Laporan Format Excel */}
-          <Card className="overflow-hidden rounded-2xl border-slate-300 bg-white shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1380px] border-collapse text-xs text-slate-900">
-                <thead>
-                  {/* Baris 1: Judul Utama Laporan */}
+              <tbody>
+                {formattedRows.length === 0 ? (
                   <tr>
-                    <th
+                    <td
                       colSpan={16}
-                      className="border border-slate-400 bg-white px-3 py-2 text-center text-sm font-extrabold tracking-wide text-slate-900 uppercase"
+                      className="border border-slate-300 px-4 py-10 text-center text-slate-400"
                     >
-                      {tableTitleRow1}
-                    </th>
+                      Tidak ada data peminjaman pada periode ini.
+                    </td>
                   </tr>
-                  {/* Baris 2: Identitas Armada */}
-                  <tr>
-                    <th
-                      colSpan={16}
-                      className="border border-slate-400 bg-white px-3 py-2 text-center text-xs font-extrabold tracking-wide text-slate-900 uppercase"
+                ) : (
+                  formattedRows.map((row) => (
+                    <tr
+                      key={`${row.recordType}-${row.no}-${row.waktuPeminjaman}`}
+                      className="hover:bg-slate-50/80"
                     >
-                      {tableTitleRow2}
-                    </th>
-                  </tr>
-                  {/* Baris 3: 16 Kolom Header Sesuai Template Excel */}
-                  <tr className="bg-slate-50 text-center font-bold text-slate-900">
-                    <th className="w-10 border border-slate-400 px-2 py-2.5">
-                      No
-                    </th>
-                    <th className="w-16 border border-slate-400 px-2 py-2.5">
-                      Tanggal
-                    </th>
-                    <th className="w-28 border border-slate-400 px-2 py-2.5">
-                      Waktu Peminjaman
-                    </th>
-                    <th className="min-w-[165px] border border-slate-400 px-3 py-2.5">
-                      Nama Lengkap Peminjam
-                    </th>
-                    <th className="w-20 border border-slate-400 px-2 py-2.5">
-                      Divisi
-                    </th>
-                    <th className="w-20 border border-slate-400 px-2 py-2.5">
-                      Total Orang
-                    </th>
-                    <th className="min-w-[140px] border border-slate-400 px-3 py-2.5">
-                      Lokasi Tujuan
-                    </th>
-                    <th className="min-w-[240px] border border-slate-400 px-3 py-2.5">
-                      Keperluan
-                    </th>
-                    <th className="w-28 border border-slate-400 px-2 py-2.5">
-                      Waktu Pengembalian
-                    </th>
-                    <th className="w-24 border border-slate-400 px-2 py-2.5">
-                      KM
-                    </th>
-                    <th className="w-24 border border-slate-400 px-2 py-2.5">
-                      Kebersihan
-                    </th>
-                    <th className="w-28 border border-slate-400 px-2 py-2.5">
-                      Kondisi Mobil
-                    </th>
-                    <th className="w-24 border border-slate-400 px-2 py-2.5">
-                      Isi BBM
-                    </th>
-                    <th className="w-20 border border-slate-400 px-2 py-2.5">
-                      Sisa BBM
-                    </th>
-                    <th className="w-24 border border-slate-400 px-2 py-2.5">
-                      Isi E-toll
-                    </th>
-                    <th className="w-28 border border-slate-400 px-2 py-2.5">
-                      Sisa E-toll
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {formattedRows.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={16}
-                        className="border border-slate-300 px-4 py-10 text-center text-slate-400"
-                      >
-                        Tidak ada data peminjaman pada periode ini.
+                      <td className="border border-slate-300 px-2 py-2 text-center font-medium">
+                        {row.no}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.tanggal}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.waktuPeminjaman}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-2 text-left font-medium text-slate-900">
+                        <div>{row.namaPeminjam}</div>
+                        {vehicleId === "ALL" && (
+                          <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                            {row.vehicleName} ({row.plateNumber})
+                          </div>
+                        )}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.divisi}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.totalOrang}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-2 text-left">
+                        {row.lokasiTujuan}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-2 text-left">
+                        {row.keperluan}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.waktuPengembalian}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.km}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.kebersihan}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center">
+                        {row.kondisiMobil}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.isiBbm}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.sisaBbm}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.isiEtoll}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                        {row.sisaEtoll}
                       </td>
                     </tr>
-                  ) : (
-                    formattedRows.map((row) => (
-                      <tr
-                        key={`${row.recordType}-${row.no}-${row.waktuPeminjaman}`}
-                        className="hover:bg-slate-50/80"
-                      >
-                        <td className="border border-slate-300 px-2 py-2 text-center font-medium">
-                          {row.no}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.tanggal}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.waktuPeminjaman}
-                        </td>
-                        <td className="border border-slate-300 px-3 py-2 text-left font-medium text-slate-900">
-                          <div>{row.namaPeminjam}</div>
-                          {vehicleId === "ALL" && (
-                            <div className="mt-0.5 text-[10px] font-normal text-slate-500">
-                              {row.vehicleName} ({row.plateNumber})
-                            </div>
-                          )}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.divisi}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.totalOrang}
-                        </td>
-                        <td className="border border-slate-300 px-3 py-2 text-left">
-                          {row.lokasiTujuan}
-                        </td>
-                        <td className="border border-slate-300 px-3 py-2 text-left">
-                          {row.keperluan}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.waktuPengembalian}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.km}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.kebersihan}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center">
-                          {row.kondisiMobil}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.isiBbm}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.sisaBbm}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.isiEtoll}
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                          {row.sisaEtoll}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
     </div>
   );
