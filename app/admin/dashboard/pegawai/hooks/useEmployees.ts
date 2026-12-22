@@ -30,6 +30,36 @@ const extractArray = <T>(responseData: unknown): T[] => {
   return [];
 };
 
+const parseJsonSafe = async (res: Response): Promise<any> => {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const getErrorMessage = (
+  data: any,
+  fallback: string,
+  status: number,
+): string => {
+  if (Array.isArray(data?.message)) {
+    return data.message.join(", ");
+  }
+  if (typeof data?.message === "string" && data.message.trim()) {
+    return data.message;
+  }
+  if (typeof data?.error === "string" && data.error.trim()) {
+    return data.error;
+  }
+  if (status === 404) {
+    return `${fallback} (404: Endpoint tidak ditemukan di server)`;
+  }
+  return `${fallback} (Status ${status})`;
+};
+
 export const useEmployees = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -206,21 +236,31 @@ export const useEmployees = () => {
 
     setIsSaving(true);
     try {
-      const res = await fetch(`/api/users/${selectedEmpForResign.id}/resign`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ resignDate }),
-      });
-      const data = await res.json();
+      const res = await fetch(
+        `/api/users/${encodeURIComponent(selectedEmpForResign.id)}/resign`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resignDate }),
+        },
+      );
+      const data = await parseJsonSafe(res);
 
-      if (res.ok && (data.success || data.isActive === false)) {
+      if (
+        res.ok &&
+        (data?.success ||
+          data?.isActive === false ||
+          data?.data?.isActive === false)
+      ) {
         toast.success(
           `Berhasil menandai ${selectedEmpForResign.name} sebagai Resign`,
         );
         setIsResignModalOpen(false);
         fetchData();
       } else {
-        toast.error(data.message || "Gagal memproses resign");
+        toast.error(
+          getErrorMessage(data, "Gagal memproses resign", res.status),
+        );
       }
     } catch (error) {
       toast.error("Terjadi kesalahan sistem saat memproses resign");
@@ -238,17 +278,26 @@ export const useEmployees = () => {
 
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/users/${id}/cancel-resign`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-      });
-      const data = await res.json();
+      const res = await fetch(
+        `/api/users/${encodeURIComponent(id)}/cancel-resign`,
+        {
+          method: "PATCH",
+        },
+      );
+      const data = await parseJsonSafe(res);
 
-      if (res.ok && (data.success || data.isActive === true)) {
+      if (
+        res.ok &&
+        (data?.success ||
+          data?.isActive === true ||
+          data?.data?.isActive === true)
+      ) {
         toast.success(`Status resign ${name} berhasil dibatalkan`);
         fetchData();
       } else {
-        toast.error(data.message || "Gagal membatalkan resign");
+        toast.error(
+          getErrorMessage(data, "Gagal membatalkan resign", res.status),
+        );
       }
     } catch (error) {
       toast.error("Terjadi kesalahan saat membatalkan resign");
