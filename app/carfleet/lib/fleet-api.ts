@@ -12,6 +12,16 @@ import type {
   Vehicle,
 } from "@/app/carfleet/types/admin-fleet";
 
+export type CreateRoutinePayload = Omit<
+  RoutineSchedule,
+  "id" | "vehicle" | "driver" | "activeDays" | "userId" | "isActive"
+> & {
+  userId?: string | null;
+  activeDays?: number[];
+  dayDrivers?: Record<string, string | null>;
+  isActive?: boolean;
+};
+
 export class FleetApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -218,10 +228,8 @@ export const fleetApi = {
   // Routine Schedules & Pengalihan Tugas
   getRoutines: async () =>
     extractArray<RoutineSchedule>(await apiFetch<unknown>("/routines")),
-  createRoutine: (
-    payload: Omit<RoutineSchedule, "id" | "vehicle" | "driver">,
-  ) =>
-    apiFetch<RoutineSchedule>("/routines", {
+  createRoutine: (payload: CreateRoutinePayload) =>
+    apiFetch<RoutineSchedule | RoutineSchedule[]>("/routines", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
