@@ -1,5 +1,4 @@
 "use client";
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRightLeft,
@@ -7,6 +6,7 @@ import {
   Car,
   Loader2,
   MessageSquareShare,
+  Pencil,
   Plus,
   Send,
   Trash2,
@@ -139,9 +139,28 @@ export function RoutinesTab({
   const [delegations, setDelegations] = useState<RoutineDriverDelegation[]>([]);
   const [loadingDelegations, setLoadingDelegations] = useState(false);
 
-  // State tombol pengingat WA
+  // State tombol pengingat WA & toggle status
   const [remindingId, setRemindingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  // Modal Form Edit Jadwal Rutin (hanya jam & hari)
+  const [editTargetRoutine, setEditTargetRoutine] =
+    useState<RoutineSchedule | null>(null);
+  const [editingRoutine, setEditingRoutine] = useState(false);
+  const [editRoutineForm, setEditRoutineForm] = useState<{
+    startTime: string;
+    endTime: string;
+    activeDays: number[];
+  }>({
+    startTime: "06:30",
+    endTime: "08:00",
+    activeDays: [],
+  });
+
+  // Modal Konfirmasi Hapus Jadwal Rutin
+  const [deleteTargetRoutine, setDeleteTargetRoutine] =
+    useState<RoutineSchedule | null>(null);
+  const [deletingRoutine, setDeletingRoutine] = useState(false);
 
   // Modal Form Tambah Jadwal Rutin
   const [showCreateRoutineModal, setShowCreateRoutineModal] = useState(false);
@@ -163,7 +182,6 @@ export function RoutinesTab({
   const [cancelTargetDelegation, setCancelTargetDelegation] =
     useState<RoutineDriverDelegation | null>(null);
   const [cancellingDelegation, setCancellingDelegation] = useState(false);
-
   const [delegationForm, setDelegationForm] = useState({
     routineScheduleId: "",
     delegateDriverId: "",
@@ -221,14 +239,12 @@ export function RoutinesTab({
   // Matriks ringkasan nama supir per hari (Sen-Min) untuk masing-masing mobil
   const vehicleMatrixRows = useMemo<VehicleMatrixRow[]>(() => {
     const map = new Map<string, VehicleMatrixRow>();
-
     for (const routine of routines) {
       const r = routine as RoutineCompat;
       const vehicleId = r.vehicleId || routine.vehicle?.id || "";
       const vehicleObj =
         routine.vehicle || vehicles.find((v) => v.id === vehicleId);
       const vehicleKey = vehicleId || vehicleObj?.plateNumber || routine.id;
-
       if (!map.has(vehicleKey)) {
         map.set(vehicleKey, {
           vehicleKey,
@@ -237,16 +253,13 @@ export function RoutinesTab({
           days: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] },
         });
       }
-
       const row = map.get(vehicleKey)!;
       const assignedDriver = getAssignedDriver(routine);
       const todayDelegation = activeTodayDelegationMap.get(routine.id);
-
       for (const day of routine.activeDays || []) {
         if (day < 1 || day > 7) continue;
         const isDelegatedToday =
           day === todayDayNum && Boolean(todayDelegation);
-
         row.days[day].push({
           routineId: routine.id,
           routineName: routine.name,
@@ -262,7 +275,6 @@ export function RoutinesTab({
         });
       }
     }
-
     const rows = Array.from(map.values());
     for (const row of rows) {
       for (const day of DAY_ORDER) {
@@ -375,7 +387,6 @@ export function RoutinesTab({
       );
       return;
     }
-
     setRemindingId(routine.id);
     try {
       const res = await fleetApi.sendRoutineKeyReminder(routine.id);
@@ -412,23 +423,95 @@ export function RoutinesTab({
     }
   };
 
-  const handleCreateRoutine = async (e: React.FormEvent) => {
+  // Buka modal edit khusus jam & hari
+  const openEditRoutine = (routine: RoutineSchedule) => {
+    setEditTargetRoutine(routine);
+    setEditRoutineForm({
+      startTime: routine.startTime || "06:30",
+      endTime: routine.endTime || "08:00",
+      activeDays: [...(routine.activeDays || [])].sort((a, b) => a - b),
+    });
+  };
+
+  const handleToggleEditDay = (day: number) => {
+    setEditRoutineForm((prev) => {
+      const exists = prev.activeDays.includes(day);
+      const nextDays = exists
+        ? prev.activeDays.filter((d) => d !== day)
+        : [...prev.activeDays, day].sort((a, b) => a - b);
+      return { ...prev, activeDays: nextDays };
+    });
+  };
+
+  const handleUpdateRoutine = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedName = routineForm.name.trim();
-    const trimmedRoute = routineForm.route.trim();
+    if (!editTargetRoutine) return;
 
-    if (!trimmedName || !trimmedRoute) {
-      toast.error("Lengkapi nama jadwal dan rute perjalanan.");
-      return;
-    }
-
-    if (routineForm.startTime >= routineForm.endTime) {
+    if (editRoutineForm.startTime >= editRoutineForm.endTime) {
       toast.error(
         "Jam selesai jadwal rutin harus lebih besar dari jam mulai.",
       );
       return;
     }
 
+    if (editRoutineForm.activeDays.length === 0) {
+      toast.error("Pilih minimal 1 hari aktif untuk jadwal rutin.");
+      return;
+    }
+
+    setEditingRoutine(true);
+    try {
+      await fleetApi.updateRoutine(editTargetRoutine.id, {
+        startTime: editRoutineForm.startTime,
+        endTime: editRoutineForm.endTime,
+        activeDays: [...editRoutineForm.activeDays].sort((a, b) => a - b),
+      });
+      toast.success("Jam dan hari jadwal rutin berhasil diperbarui.");
+      setEditTargetRoutine(null);
+      onDataChanged();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Gagal memperbarui jam dan hari jadwal rutin.",
+      );
+    } finally {
+      setEditingRoutine(false);
+    }
+  };
+
+  const handleConfirmDeleteRoutine = async () => {
+    if (!deleteTargetRoutine) return;
+    setDeletingRoutine(true);
+    try {
+      await fleetApi.deleteRoutine(deleteTargetRoutine.id);
+      toast.success("Jadwal rutin berhasil dihapus.");
+      setDeleteTargetRoutine(null);
+      await loadDelegations();
+      onDataChanged();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal menghapus jadwal rutin.",
+      );
+    } finally {
+      setDeletingRoutine(false);
+    }
+  };
+
+  const handleCreateRoutine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = routineForm.name.trim();
+    const trimmedRoute = routineForm.route.trim();
+    if (!trimmedName || !trimmedRoute) {
+      toast.error("Lengkapi nama jadwal dan rute perjalanan.");
+      return;
+    }
+    if (routineForm.startTime >= routineForm.endTime) {
+      toast.error(
+        "Jam selesai jadwal rutin harus lebih besar dari jam mulai.",
+      );
+      return;
+    }
     const seenVehicles = new Set<string>();
     for (let i = 0; i < vehicleDrafts.length; i++) {
       const draft = vehicleDrafts[i];
@@ -443,7 +526,6 @@ export function RoutinesTab({
         return;
       }
       seenVehicles.add(draft.vehicleId);
-
       if (draft.activeDays.length === 0) {
         const vehicleObj = vehicles.find((v) => v.id === draft.vehicleId);
         toast.error(
@@ -452,7 +534,6 @@ export function RoutinesTab({
         return;
       }
     }
-
     // Cegah driver ganda di hari yang sama antar-mobil dalam satu form saat status aktif
     if (routineForm.isActive) {
       const driverDayAssignments = new Map<string, string>();
@@ -462,11 +543,9 @@ export function RoutinesTab({
         const vehicleLabel = vehicleObj
           ? `${vehicleObj.name} (${vehicleObj.plateNumber})`
           : `Mobil #${i + 1}`;
-
         for (const day of draft.activeDays) {
           const driverId = draft.dayDrivers[day]?.trim();
           if (!driverId) continue;
-
           const key = `${driverId}-${day}`;
           const existingVehicle = driverDayAssignments.get(key);
           if (existingVehicle) {
@@ -481,7 +560,6 @@ export function RoutinesTab({
         }
       }
     }
-
     // Kirim dayDrivers secara atomik per mobil ke backend (1 transaksi per kendaraan)
     const payloads: Array<{ label: string; body: CreateRoutinePayload }> =
       vehicleDrafts.map((draft) => {
@@ -491,7 +569,6 @@ export function RoutinesTab({
           const driverId = draft.dayDrivers[day]?.trim();
           dayDrivers[String(day)] = driverId || null;
         }
-
         const vehicleObj = vehicles.find((v) => v.id === draft.vehicleId);
         return {
           label: vehicleObj
@@ -509,12 +586,10 @@ export function RoutinesTab({
           },
         };
       });
-
     setCreatingRoutine(true);
     let savedVehicles = 0;
     let savedSchedules = 0;
     let currentVehicleLabel = "";
-
     try {
       for (const payload of payloads) {
         currentVehicleLabel = payload.label;
@@ -522,7 +597,6 @@ export function RoutinesTab({
         savedVehicles += 1;
         savedSchedules += Array.isArray(res) ? res.length : 1;
       }
-
       toast.success(
         payloads.length > 1
           ? `${savedVehicles} mobil (${savedSchedules} jadwal rutin) berhasil ditambahkan.`
@@ -574,7 +648,6 @@ export function RoutinesTab({
       toast.error("Pilih jadwal rutin, driver pengganti, dan isi alasannya.");
       return;
     }
-
     setSubmittingDelegation(true);
     try {
       await fleetApi.createRoutineDelegation(delegationForm);
@@ -631,7 +704,6 @@ export function RoutinesTab({
             sebelum keberangkatan untuk jadwal yang berstatus <b>AKTIF</b>.
           </p>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
             <button
@@ -660,7 +732,6 @@ export function RoutinesTab({
               {delegations.filter((d) => d.status === "ACTIVE").length})
             </button>
           </div>
-
           {subView === "schedules" ? (
             <Button
               size="sm"
@@ -698,7 +769,6 @@ export function RoutinesTab({
                   Hari ini: <b>{DAY_FULL_LABELS[todayDayNum]}</b>
                 </span>
               </div>
-
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[780px] text-left text-xs">
                   <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
@@ -802,15 +872,12 @@ export function RoutinesTab({
                   routine.id,
                 );
                 const assignedDriver = getAssignedDriver(routine);
-
                 const activeDriverName = todayDelegation
                   ? todayDelegation.delegateDriver?.name
                   : assignedDriver?.name;
-
                 const activeDriverPhone = todayDelegation
                   ? todayDelegation.delegateDriver?.phone
                   : assignedDriver?.phone;
-
                 return (
                   <div
                     key={routine.id}
@@ -839,18 +906,39 @@ export function RoutinesTab({
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={togglingId === routine.id}
-                          onClick={() => handleToggleActive(routine)}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                            routine.isActive
-                              ? "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                              : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                          }`}
-                        >
-                          {routine.isActive ? "Nonaktifkan" : "Aktifkan"}
-                        </button>
+                        {/* Aksi Status, Edit (Jam & Hari), dan Delete */}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={togglingId === routine.id}
+                            onClick={() => handleToggleActive(routine)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                              routine.isActive
+                                ? "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                                : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            }`}
+                          >
+                            {routine.isActive ? "Nonaktifkan" : "Aktifkan"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditRoutine(routine)}
+                            title="Edit jam & hari jadwal rutin"
+                            aria-label={`Edit jadwal ${routine.name}`}
+                            className="inline-flex items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 p-1.5 text-indigo-700 transition hover:bg-indigo-100"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTargetRoutine(routine)}
+                            title="Hapus jadwal rutin"
+                            aria-label={`Hapus jadwal ${routine.name}`}
+                            className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 transition hover:bg-rose-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs">
@@ -910,7 +998,6 @@ export function RoutinesTab({
                             {activeDriverPhone ? ` (${activeDriverPhone})` : ""}
                           </span>
                         </div>
-
                         {todayDelegation && (
                           <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
                             <span className="font-bold">
@@ -937,7 +1024,6 @@ export function RoutinesTab({
                         <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5 text-indigo-600" />
                         Alihkan Driver
                       </Button>
-
                       <Button
                         type="button"
                         size="sm"
@@ -977,7 +1063,6 @@ export function RoutinesTab({
             <b>Driver Pengganti</b>, sedangkan jadwal rutin permanen tidak
             berubah.
           </div>
-
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
             {loadingDelegations ? (
               <div className="p-8 text-center text-xs text-slate-400">
@@ -1065,6 +1150,199 @@ export function RoutinesTab({
         </div>
       )}
 
+      {/* MODAL CUSTOM: EDIT JAM & HARI JADWAL RUTIN */}
+      {editTargetRoutine && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Edit Jam &amp; Hari Jadwal Rutin
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Hanya jam operasional dan hari aktif yang dapat diubah.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTargetRoutine(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateRoutine} className="mt-4 space-y-4">
+              {/* Ringkasan Read-Only */}
+              <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                <p className="font-bold text-slate-900">
+                  {editTargetRoutine.name}
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Rute: <span className="font-medium">{editTargetRoutine.route}</span>
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Armada:{" "}
+                  <span className="font-medium">
+                    {editTargetRoutine.vehicle?.name || "-"} (
+                    {editTargetRoutine.vehicle?.plateNumber || "-"})
+                  </span>
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Driver:{" "}
+                  <span className="font-medium">
+                    {getAssignedDriver(editTargetRoutine)?.name ||
+                      "Belum ditentukan"}
+                  </span>
+                </p>
+              </div>
+
+              {/* Edit Jam */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Jam Berangkat
+                  </label>
+                  <input
+                    type="time"
+                    value={editRoutineForm.startTime}
+                    onChange={(e) =>
+                      setEditRoutineForm((prev) => ({
+                        ...prev,
+                        startTime: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Jam Selesai
+                  </label>
+                  <input
+                    type="time"
+                    value={editRoutineForm.endTime}
+                    onChange={(e) =>
+                      setEditRoutineForm((prev) => ({
+                        ...prev,
+                        endTime: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Edit Hari Aktif */}
+              <div>
+                <label className="mb-2 block text-xs font-bold text-slate-700">
+                  Hari Aktif
+                </label>
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                  {DAY_ORDER.map((day) => {
+                    const selected = editRoutineForm.activeDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => handleToggleEditDay(day)}
+                        className={`rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                          selected
+                            ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {DAY_LABELS[day]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Terpilih: <b>{formatDayList(editRoutineForm.activeDays)}</b>
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditTargetRoutine(null)}
+                  className="rounded-xl text-xs"
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={editingRoutine}
+                  className="rounded-xl bg-indigo-600 text-xs text-white hover:bg-indigo-700"
+                >
+                  {editingRoutine ? (
+                    <>
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      Menyimpan...
+                    </>
+                  ) : (
+                    "Simpan Perubahan"
+                  )}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CUSTOM: KONFIRMASI HAPUS JADWAL RUTIN */}
+      {deleteTargetRoutine && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Hapus Jadwal Rutin?
+            </h3>
+            <p className="mt-2 text-xs text-slate-600">
+              Jadwal rutin <b>{deleteTargetRoutine.name}</b> untuk armada{" "}
+              <b>
+                {deleteTargetRoutine.vehicle?.name || "-"} (
+                {deleteTargetRoutine.vehicle?.plateNumber || "-"})
+              </b>{" "}
+              ({deleteTargetRoutine.startTime}-{deleteTargetRoutine.endTime} WIB
+              • {formatDayList(deleteTargetRoutine.activeDays)}) akan dihapus
+              permanen dan pengingat WA untuk jadwal ini akan dihentikan.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteTargetRoutine(null)}
+                className="rounded-xl text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={deletingRoutine}
+                onClick={handleConfirmDeleteRoutine}
+                className="rounded-xl bg-rose-600 text-xs text-white hover:bg-rose-700"
+              >
+                {deletingRoutine ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Menghapus...
+                  </>
+                ) : (
+                  "Ya, Hapus Jadwal"
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL CUSTOM: BUAT PENGALIHAN TUGAS DRIVER */}
       {showDelegationModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
@@ -1081,7 +1359,6 @@ export function RoutinesTab({
                 <XCircle className="h-5 w-5" />
               </button>
             </div>
-
             <form onSubmit={handleCreateDelegation} className="mt-4 space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -1125,7 +1402,6 @@ export function RoutinesTab({
                   </p>
                 )}
               </div>
-
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
                   Driver Pengganti
@@ -1149,7 +1425,6 @@ export function RoutinesTab({
                   ))}
                 </select>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -1186,7 +1461,6 @@ export function RoutinesTab({
                   />
                 </div>
               </div>
-
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
                   Alasan Pengalihan Tugas
@@ -1205,7 +1479,6 @@ export function RoutinesTab({
                   required
                 />
               </div>
-
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
                 <Button
                   type="button"
@@ -1294,7 +1567,6 @@ export function RoutinesTab({
                 <XCircle className="h-5 w-5" />
               </button>
             </div>
-
             <form
               onSubmit={handleCreateRoutine}
               className="flex min-h-0 flex-1 flex-col"
@@ -1316,7 +1588,6 @@ export function RoutinesTab({
                       required
                     />
                   </div>
-
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
                       Rute Perjalanan
@@ -1333,7 +1604,6 @@ export function RoutinesTab({
                     />
                   </div>
                 </div>
-
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -1384,7 +1654,6 @@ export function RoutinesTab({
                     Aktif (WA On)
                   </label>
                 </div>
-
                 {/* Daftar Armada & Supir per Hari */}
                 <div className="space-y-3 pt-1">
                   <div className="flex items-center justify-between">
@@ -1407,7 +1676,6 @@ export function RoutinesTab({
                       Tambah Mobil
                     </Button>
                   </div>
-
                   {vehicleDrafts.map((draft, idx) => {
                     const selectedOtherVehicles = new Set(
                       vehicleDrafts
@@ -1415,7 +1683,6 @@ export function RoutinesTab({
                         .map((d) => d.vehicleId)
                         .filter(Boolean),
                     );
-
                     return (
                       <div
                         key={idx}
@@ -1437,7 +1704,6 @@ export function RoutinesTab({
                             </button>
                           )}
                         </div>
-
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div>
                             <label className="mb-1 block text-[11px] font-bold text-slate-700">
@@ -1467,7 +1733,6 @@ export function RoutinesTab({
                               ))}
                             </select>
                           </div>
-
                           <div>
                             <label className="mb-1 block text-[11px] font-bold text-slate-700">
                               Isi Cepat Driver Default (Opsional)
@@ -1504,7 +1769,6 @@ export function RoutinesTab({
                             </div>
                           </div>
                         </div>
-
                         {/* Pembagian Nama Supir per Hari */}
                         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                           <div className="grid grid-cols-1 divide-y divide-slate-100">
@@ -1536,7 +1800,6 @@ export function RoutinesTab({
                                       {DAY_FULL_LABELS[day]}
                                     </span>
                                   </label>
-
                                   <select
                                     disabled={!isActive}
                                     value={
@@ -1579,7 +1842,6 @@ export function RoutinesTab({
                   })}
                 </div>
               </div>
-
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-3.5">
                 <Button
                   type="button"
